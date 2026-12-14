@@ -204,7 +204,7 @@ const TARGET_NAMES: Record<string, string> = {
 };
 
 const LOWER_WORDS = new Set(['of', 'the', 'and', 'in', 'on', 'to', 'a', 'an', 'for', 'with', 'by']);
-const COLLAPSE_THRESHOLD = 6;
+const LONG_DESC_THRESHOLD = 95;
 
 const pdtCache = {
 	loaded: false,
@@ -237,6 +237,22 @@ const escHtml = (s: unknown): string =>
 
 const ICON_WIDTH = 32;
 const ICON_HEIGHT = 14;
+
+function formatDescHtml(desc: string, baseClass: string): string {
+	const text = String(desc || '');
+	if (text.length <= LONG_DESC_THRESHOLD) {
+		return `<span class="col ${baseClass}">${escHtml(text)}</span>`;
+	}
+	const splitIdx = text.lastIndexOf(' ', LONG_DESC_THRESHOLD);
+	const cut = splitIdx > 25 ? splitIdx : LONG_DESC_THRESHOLD;
+	const firstLine = text.slice(0, cut).trim();
+	const restLine = text.slice(cut).trim();
+	const overflowStyle = 'display:block;width:100%;white-space:normal;overflow-wrap:break-word;margin-top:2px;';
+	return (
+		`<span class="col ${baseClass}">${escHtml(firstLine)}</span>` +
+		`<span class="col ${baseClass}" style="${overflowStyle}">${escHtml(restLine)}</span>`
+	);
+}
 
 function formatProperName(raw: string): string {
 	const cleaned = String(raw || '').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim();
@@ -826,7 +842,7 @@ function renderMoveHtml(move: MoveData): string {
 		`<span class="col labelcol"><em>Power</em><br>${powerText}</span> ` +
 		`<span class="col widelabelcol"><em>Accuracy</em><br>${accText}</span> ` +
 		`<span class="col pplabelcol"><em>PP</em><br>${ppText}</span> ` +
-		`<span class="col movedesccol">${escHtml(move.desc)}</span> ` +
+		`${formatDescHtml(move.desc, 'movedesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>` +
 		`<div class="notice"><font size="1">${metaParts.join('&nbsp;|&#8287;&#8202;')}</font></div>`
 	);
@@ -836,7 +852,7 @@ function renderAbilityHtml(ability: AbilityData): string {
 	return (
 		`<div class="notice"><ul class="utilichart"><li class="result">` +
 		`<span class="col namecol">${escHtml(ability.name)}</span> ` +
-		`<span class="col abilitydesccol">${escHtml(ability.desc)}</span> ` +
+		`${formatDescHtml(ability.desc, 'abilitydesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>`
 	);
 }
@@ -853,14 +869,14 @@ function renderItemHtml(item: ItemData): string {
 		`<div class="notice"><ul class="utilichart"><li class="result">` +
 		`<span class="col itemiconcol"><span class="itemicon" style="${spriteStyle}"></span></span> ` +
 		`<span class="col namecol">${escHtml(item.name)}</span> ` +
-		`<span class="col itemdesccol">${escHtml(item.desc)}</span> ` +
+		`${formatDescHtml(item.desc, 'itemdesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>`
 	);
 }
 
-function wrapCollapsibleIfLarge(summaryText: string, itemsHtml: string[], forceCollapse = false): string {
+function wrapSearchResultsHtml(summaryText: string, itemsHtml: string[]): string {
 	const body = itemsHtml.join('');
-	if (forceCollapse || itemsHtml.length > COLLAPSE_THRESHOLD) {
+	if (itemsHtml.length > 1) {
 		return (
 			`<div class="notice"><details>` +
 			`<summary style="cursor:pointer;"><b>${escHtml(summaryText)} (${itemsHtml.length} results)</b></summary>` +
@@ -954,7 +970,6 @@ async function resolveMovepoolHtml(rawInput: string): Promise<string> {
 		}
 	}
 
-	const stabViable: string[] = [];
 	const viable: string[] = [];
 	const lessViable: string[] = [];
 	const monTypes = new Set<PokeType>(mon.types);
@@ -972,9 +987,7 @@ async function resolveMovepoolHtml(rawInput: string): Promise<string> {
 				(moveObj.category === 'Physical' && isPhysicalBias) ||
 				(moveObj.category === 'Special' && !isPhysicalBias);
 
-			if (hasStab && bp >= 60) {
-				stabViable.push(displayName);
-			} else if (bp >= 75 || (fitsStat && bp >= 50)) {
+			if ((hasStab && bp >= 60) || bp >= 75 || (fitsStat && bp >= 50)) {
 				viable.push(displayName);
 			} else {
 				lessViable.push(displayName);
@@ -985,11 +998,8 @@ async function resolveMovepoolHtml(rawInput: string): Promise<string> {
 	}
 
 	const sections: string[] = [];
-	if (stabViable.length) {
-		sections.push(`<div><b>STAB Viable:</b> ${escHtml(stabViable.join(', '))}</div>`);
-	}
 	if (viable.length) {
-		sections.push(`<div style="margin-top:4px;"><b>Viable:</b> ${escHtml(viable.join(', '))}</div>`);
+		sections.push(`<div><b>Viable:</b> ${escHtml(viable.join(', '))}</div>`);
 	}
 	if (lessViable.length) {
 		sections.push(`<div style="margin-top:4px;"><b>Less Viable:</b> ${escHtml(lessViable.join(', '))}</div>`);
@@ -1028,32 +1038,56 @@ async function resolveMoveSearchHtml(rawInput: string): Promise<string> {
 		if (!uniqueMoves.has(m.id)) uniqueMoves.set(m.id, m);
 	}
 
-	const matches: MoveData[] = [];
+	const dataMatches: MoveData[] = [];
+	const textMatches: MoveData[] = [];
+
 	for (const move of uniqueMoves.values()) {
 		const haystack = `${move.name} ${move.type} ${move.category} ${move.desc} ${move.target}`.toLowerCase();
-		const ok = criteriaTokens.every(tok => {
+		let isDataMatch = false;
+		let isTextMatch = true;
+
+		for (const tok of criteriaTokens) {
 			const bpMatch = tok.match(/^bp([><=]+)(\d+)$/);
 			if (bpMatch) {
 				const val = Number(bpMatch[2]);
-				if (bpMatch[1] === '>=') return move.basePower >= val;
-				if (bpMatch[1] === '<=') return move.basePower <= val;
-				if (bpMatch[1] === '>') return move.basePower > val;
-				if (bpMatch[1] === '<') return move.basePower < val;
-				return move.basePower === val;
+				const pass =
+					bpMatch[1] === '>='
+						? move.basePower >= val
+						: bpMatch[1] === '<='
+							? move.basePower <= val
+							: bpMatch[1] === '>'
+								? move.basePower > val
+								: bpMatch[1] === '<'
+									? move.basePower < val
+									: move.basePower === val;
+				if (!pass) isTextMatch = false;
+				else isDataMatch = true;
+				continue;
 			}
 			const flagMatch = tok.match(/^([a-z]+)$/);
-			if (flagMatch && move.flags[flagMatch[1]]) return true;
-			return haystack.includes(tok);
-		});
-		if (ok) matches.push(move);
+			if (flagMatch && move.flags[flagMatch[1]]) {
+				isDataMatch = true;
+				continue;
+			}
+			if (move.type.toLowerCase() === tok || move.category.toLowerCase() === tok) {
+				isDataMatch = true;
+				continue;
+			}
+			if (!haystack.includes(tok)) {
+				isTextMatch = false;
+			}
+		}
+
+		if (isDataMatch && isTextMatch) dataMatches.push(move);
+		else if (isTextMatch) textMatches.push(move);
 	}
 
-	if (!matches.length) {
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No moves found matching "${parts[0]}".` as ToTranslate);
 	}
 
-	const cards = matches.slice(0, 40).map(renderMoveHtml);
-	return wrapCollapsibleIfLarge(`Move Search: ${parts[0]}`, cards);
+	return wrapSearchResultsHtml(`Move Search: ${parts[0]}`, ordered.map(renderMoveHtml));
 }
 
 async function resolveDexSearchHtml(rawInput: string): Promise<string> {
@@ -1079,7 +1113,9 @@ async function resolveDexSearchHtml(rawInput: string): Promise<string> {
 		}
 	}
 
-	const matches: Array<{ mon: MonData; bucket?: ModBucket }> = [];
+	const dataMatches: Array<{ mon: MonData; bucket?: ModBucket }> = [];
+	const textMatches: Array<{ mon: MonData; bucket?: ModBucket }> = [];
+
 	for (const mon of uniqueMons.values()) {
 		const abilText = Object.values(mon.abilities).join(' ').toLowerCase();
 		const typeText = mon.types.join(' ').toLowerCase();
@@ -1092,29 +1128,49 @@ async function resolveDexSearchHtml(rawInput: string): Promise<string> {
 			mon.baseStats.spd +
 			mon.baseStats.spe;
 
-		const ok = criteriaTokens.every(tok => {
+		let isDataMatch = false;
+		let isTextMatch = true;
+
+		for (const tok of criteriaTokens) {
 			const statMatch = tok.match(/^(hp|atk|def|spa|spd|spe|bst)([><=]+)(\d+)$/);
 			if (statMatch) {
 				const statKey = statMatch[1] as keyof StatsObj | 'bst';
 				const targetVal = Number(statMatch[3]);
 				const actual = statKey === 'bst' ? bst : mon.baseStats[statKey];
-				if (statMatch[2] === '>=') return actual >= targetVal;
-				if (statMatch[2] === '<=') return actual <= targetVal;
-				if (statMatch[2] === '>') return actual > targetVal;
-				if (statMatch[2] === '<') return actual < targetVal;
-				return actual === targetVal;
+				const pass =
+					statMatch[2] === '>='
+						? actual >= targetVal
+						: statMatch[2] === '<='
+							? actual <= targetVal
+							: statMatch[2] === '>'
+								? actual > targetVal
+								: statMatch[2] === '<'
+									? actual < targetVal
+									: actual === targetVal;
+				if (!pass) isTextMatch = false;
+				else isDataMatch = true;
+				continue;
 			}
-			return nameText.includes(tok) || typeText.includes(tok) || abilText.includes(tok);
-		});
-		if (ok) matches.push({ mon, bucket: prefBucket });
+			if (mon.types.some(t => t.toLowerCase() === tok)) {
+				isDataMatch = true;
+				continue;
+			}
+			if (!nameText.includes(tok) && !typeText.includes(tok) && !abilText.includes(tok)) {
+				isTextMatch = false;
+			}
+		}
+
+		if (isDataMatch && isTextMatch) dataMatches.push({ mon, bucket: prefBucket });
+		else if (isTextMatch) textMatches.push({ mon, bucket: prefBucket });
 	}
 
-	if (!matches.length) {
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No Pokémon found matching "${parts[0]}".` as ToTranslate);
 	}
 
-	const cards = matches.slice(0, 40).map(item => renderPokemonHtml(item.mon, item.bucket));
-	return wrapCollapsibleIfLarge(`Dex Search: ${parts[0]}`, cards);
+	const cards = ordered.map(item => renderPokemonHtml(item.mon, item.bucket));
+	return wrapSearchResultsHtml(`Dex Search: ${parts[0]}`, cards);
 }
 
 async function resolveLearnHtml(rawInput: string): Promise<string> {
@@ -1157,6 +1213,7 @@ async function resolveAbilitySearchHtml(rawInput: string): Promise<string> {
 	await ensurePdtDex();
 	const { bucket: prefBucket } = parts[1] ? resolveBucket(parts[1]) : { bucket: undefined };
 	const queryLower = parts[0].toLowerCase();
+	const queryId = toId(parts[0]);
 
 	const sourceMap = prefBucket ? prefBucket.abilities : pdtCache.base.abilities;
 	const uniqueAbilities = new Map<string, AbilityData>();
@@ -1171,16 +1228,22 @@ async function resolveAbilitySearchHtml(rawInput: string): Promise<string> {
 		}
 	}
 
-	const matches = Array.from(uniqueAbilities.values()).filter(
-		ab => ab.name.toLowerCase().includes(queryLower) || ab.desc.toLowerCase().includes(queryLower)
-	);
+	const dataMatches: AbilityData[] = [];
+	const textMatches: AbilityData[] = [];
+	for (const ab of uniqueAbilities.values()) {
+		if (ab.name.toLowerCase() === queryLower || toId(ab.name) === queryId) {
+			dataMatches.push(ab);
+		} else if (ab.name.toLowerCase().includes(queryLower) || ab.desc.toLowerCase().includes(queryLower)) {
+			textMatches.push(ab);
+		}
+	}
 
-	if (!matches.length) {
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No abilities found matching "${parts[0]}".` as ToTranslate);
 	}
 
-	const cards = matches.slice(0, 40).map(renderAbilityHtml);
-	return wrapCollapsibleIfLarge(`Ability Search: ${parts[0]}`, cards);
+	return wrapSearchResultsHtml(`Ability Search: ${parts[0]}`, ordered.map(renderAbilityHtml));
 }
 
 async function resolveItemSearchHtml(rawInput: string): Promise<string> {
@@ -1192,6 +1255,7 @@ async function resolveItemSearchHtml(rawInput: string): Promise<string> {
 	await ensurePdtDex();
 	const { bucket: prefBucket } = parts[1] ? resolveBucket(parts[1]) : { bucket: undefined };
 	const queryLower = parts[0].toLowerCase();
+	const queryId = toId(parts[0]);
 
 	const sourceMap = prefBucket ? prefBucket.items : pdtCache.base.items;
 	const uniqueItems = new Map<string, ItemData>();
@@ -1206,16 +1270,22 @@ async function resolveItemSearchHtml(rawInput: string): Promise<string> {
 		}
 	}
 
-	const matches = Array.from(uniqueItems.values()).filter(
-		it => it.name.toLowerCase().includes(queryLower) || it.desc.toLowerCase().includes(queryLower)
-	);
+	const dataMatches: ItemData[] = [];
+	const textMatches: ItemData[] = [];
+	for (const it of uniqueItems.values()) {
+		if (it.name.toLowerCase() === queryLower || toId(it.name) === queryId) {
+			dataMatches.push(it);
+		} else if (it.name.toLowerCase().includes(queryLower) || it.desc.toLowerCase().includes(queryLower)) {
+			textMatches.push(it);
+		}
+	}
 
-	if (!matches.length) {
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No items found matching "${parts[0]}".` as ToTranslate);
 	}
 
-	const cards = matches.slice(0, 40).map(renderItemHtml);
-	return wrapCollapsibleIfLarge(`Item Search: ${parts[0]}`, cards);
+	return wrapSearchResultsHtml(`Item Search: ${parts[0]}`, ordered.map(renderItemHtml));
 }
 
 function dispatchDirectHtml(ctx: DirectDtContext, html: string, cmdName: string): void {

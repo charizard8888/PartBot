@@ -4,8 +4,8 @@ import { ChatError } from '@/utils/chatError';
 import type { NoTranslate, ToTranslate } from '@/i18n/types';
 import type { PSCommand } from '@/types/chat';
 
-// Paste your Google Sheet URL or ID here (must be viewable via "Anyone with the link")
-const HEDGEMONS_SHEET_URL_OR_ID = 'https://docs.google.com/spreadsheets/d/19BfZgIlF9Z-nDgMFB4xbzSo_sDmsxJmZLyBXhl5X5RA/edit?gid=0#gid=0';
+const HEDGEMONS_SHEET_URL_OR_ID =
+	'https://docs.google.com/spreadsheets/d/19BfZgIlF9Z-nDgMFB4xbzSo_sDmsxJmZLyBXhl5X5RA/edit?gid=0#gid=0';
 
 const SHEET_TABS = {
 	fullIndex: 'Full Index',
@@ -16,7 +16,6 @@ const SHEET_TABS = {
 } as const;
 
 const BASE_DEX_SOURCES = {
-	pokedex: 'https://raw.githubusercontent.com/charizard8888/Testing/main/data/pokedex-main.json',
 	moves: 'https://raw.githubusercontent.com/charizard8888/Testing/main/data/moves-main.json',
 	dexMin: 'https://raw.githubusercontent.com/charizard8888/Testing/main/dist/dex.min.json',
 } as const;
@@ -55,6 +54,7 @@ interface HedgeMon {
 	size: string;
 	colour: string;
 	firstAppearance: string;
+	rawRow: Record<string, string>;
 }
 
 interface HedgeAbility {
@@ -63,6 +63,7 @@ interface HedgeAbility {
 	distribution: string;
 	desc: string;
 	isCustom: boolean;
+	rawRow: Record<string, string>;
 }
 
 interface HedgeMove {
@@ -80,6 +81,7 @@ interface HedgeMove {
 	distribution: string;
 	desc: string;
 	isCustom: boolean;
+	rawRow: Record<string, string>;
 }
 
 interface HedgeItem {
@@ -89,6 +91,7 @@ interface HedgeItem {
 	desc: string;
 	spritenum?: number;
 	isCustom: boolean;
+	rawRow: Record<string, string>;
 }
 
 interface HedgeStatus {
@@ -97,6 +100,7 @@ interface HedgeStatus {
 	volatile: string;
 	origin: string;
 	effect: string;
+	rawRow: Record<string, string>;
 }
 
 interface DirectHedgeContext {
@@ -126,7 +130,7 @@ const CAT_MAP: Record<string, string> = {
 };
 
 const LOWER_WORDS = new Set(['of', 'the', 'and', 'in', 'on', 'to', 'a', 'an', 'for', 'with', 'by']);
-const COLLAPSE_THRESHOLD = 6;
+const LONG_DESC_THRESHOLD = 95;
 
 const hedgeCache = {
 	loaded: false,
@@ -150,6 +154,22 @@ const escHtml = (s: unknown): string =>
 		.replace(/>/g, '&gt;')
 		.replace(/"/g, '&quot;')
 		.replace(/'/g, '&#39;');
+
+function formatDescHtml(desc: string, baseClass: string): string {
+	const text = String(desc || '');
+	if (text.length <= LONG_DESC_THRESHOLD) {
+		return `<span class="col ${baseClass}">${escHtml(text)}</span>`;
+	}
+	const splitIdx = text.lastIndexOf(' ', LONG_DESC_THRESHOLD);
+	const cut = splitIdx > 25 ? splitIdx : LONG_DESC_THRESHOLD;
+	const firstLine = text.slice(0, cut).trim();
+	const restLine = text.slice(cut).trim();
+	const overflowStyle = 'display:block;width:100%;white-space:normal;overflow-wrap:break-word;margin-top:2px;';
+	return (
+		`<span class="col ${baseClass}">${escHtml(firstLine)}</span>` +
+		`<span class="col ${baseClass}" style="${overflowStyle}">${escHtml(restLine)}</span>`
+	);
+}
 
 function extractSpreadsheetId(urlOrId: string): string {
 	const trimmed = String(urlOrId || '').trim();
@@ -313,6 +333,7 @@ async function loadBaseFallbackData(): Promise<void> {
 				distribution: '',
 				desc,
 				isCustom: false,
+				rawRow: {},
 			};
 			hedgeCache.allMoves.set(id, move);
 			const nameId = toId(name);
@@ -330,7 +351,7 @@ async function loadBaseFallbackData(): Promise<void> {
 				if (!id || hedgeCache.allAbilities.has(id) || !v || typeof v !== 'object') continue;
 				const name = String(v.name || v.n || formatProperName(k)).trim();
 				const desc = String(v.shortDesc || v.sd || v.desc || v.d || '').trim();
-				const ab: HedgeAbility = { id, name, distribution: '', desc, isCustom: false };
+				const ab: HedgeAbility = { id, name, distribution: '', desc, isCustom: false, rawRow: {} };
 				hedgeCache.allAbilities.set(id, ab);
 				const nameId = toId(name);
 				if (nameId && !hedgeCache.allAbilities.has(nameId)) hedgeCache.allAbilities.set(nameId, ab);
@@ -350,6 +371,7 @@ async function loadBaseFallbackData(): Promise<void> {
 					desc,
 					spritenum: typeof v.spritenum === 'number' ? v.spritenum : undefined,
 					isCustom: false,
+					rawRow: {},
 				};
 				hedgeCache.allItems.set(id, it);
 				const nameId = toId(name);
@@ -402,7 +424,6 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 			hedgeCache.allItems.clear();
 			hedgeCache.statuses.clear();
 
-			// 1. Full Index
 			for (const row of fullIndexRows) {
 				const rawName = row.pokmon || row.pokemon || '';
 				const id = toId(rawName);
@@ -438,11 +459,11 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					size: (row.size || '').trim(),
 					colour: (row.colour || row.color || '').trim(),
 					firstAppearance: (row.firstappearance || '').trim(),
+					rawRow: row,
 				};
 				hedgeCache.mons.set(id, mon);
 			}
 
-			// 2. New Abilities
 			for (const row of abilRows) {
 				const name = (row.name || '').trim();
 				const id = toId(name);
@@ -453,12 +474,12 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					distribution: (row.distribution || '').trim(),
 					desc: (row.description || 'No description available.').trim(),
 					isCustom: true,
+					rawRow: row,
 				};
 				hedgeCache.customAbilities.set(id, ab);
 				hedgeCache.allAbilities.set(id, ab);
 			}
 
-			// 3. New Moves
 			for (const row of moveRows) {
 				const name = (row.name || '').trim();
 				const id = toId(name);
@@ -484,11 +505,11 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					distribution: (row.distribution || '').trim(),
 					desc: (row.description || 'No description available.').trim(),
 					isCustom: true,
+					rawRow: row,
 				};
 				hedgeCache.customMoves.set(id, mv);
 				hedgeCache.allMoves.set(id, mv);
 
-				// Also link Distribution back onto listed Pokémon learnsets
 				if (mv.distribution) {
 					for (const distMon of splitMoveList(mv.distribution)) {
 						const mon = hedgeCache.mons.get(toId(distMon));
@@ -499,7 +520,6 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 				}
 			}
 
-			// 4. New Items
 			for (const row of itemRows) {
 				const name = (row.name || '').trim();
 				const id = toId(name);
@@ -510,12 +530,12 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					exclusive: (row.exclusive || '').trim(),
 					desc: (row.description || 'No description available.').trim(),
 					isCustom: true,
+					rawRow: row,
 				};
 				hedgeCache.customItems.set(id, it);
 				hedgeCache.allItems.set(id, it);
 			}
 
-			// 5. New Statuses
 			for (const row of statusRows) {
 				const name = (row.newstatus || row.name || '').trim();
 				const id = toId(name);
@@ -526,6 +546,7 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					volatile: (row.volatile || '').trim(),
 					origin: (row.origin || '').trim(),
 					effect: (row.effect || 'No effect listed.').trim(),
+					rawRow: row,
 				});
 			}
 
@@ -620,7 +641,7 @@ function renderHedgeMoveHtml(move: HedgeMove): string {
 		`<span class="col labelcol"><em>Power</em><br>${powerText}</span> ` +
 		`<span class="col widelabelcol"><em>Accuracy</em><br>${accText}</span> ` +
 		`<span class="col pplabelcol"><em>PP</em><br>${ppText}</span> ` +
-		`<span class="col movedesccol">${escHtml(move.desc)}</span> ` +
+		`${formatDescHtml(move.desc, 'movedesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>` +
 		`<div class="notice"><font size="1">${metaParts.join('&nbsp;|&#8287;&#8202;')}</font></div>`
 	);
@@ -633,7 +654,7 @@ function renderHedgeAbilityHtml(ab: HedgeAbility): string {
 	return (
 		`<div class="notice"><ul class="utilichart"><li class="result">` +
 		`<span class="col namecol">${escHtml(ab.name)}</span> ` +
-		`<span class="col abilitydesccol">${escHtml(ab.desc)}</span> ` +
+		`${formatDescHtml(ab.desc, 'abilitydesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>${distFooter}`
 	);
 }
@@ -653,7 +674,7 @@ function renderHedgeItemHtml(item: HedgeItem): string {
 		`<div class="notice"><ul class="utilichart"><li class="result">` +
 		`<span class="col itemiconcol"><span class="itemicon" style="${spriteStyle}"></span></span> ` +
 		`<span class="col namecol">${escHtml(item.name)}</span> ` +
-		`<span class="col itemdesccol">${escHtml(item.desc)}</span> ` +
+		`${formatDescHtml(item.desc, 'itemdesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>${exclFooter}`
 	);
 }
@@ -669,14 +690,14 @@ function renderHedgeStatusHtml(st: HedgeStatus): string {
 	return (
 		`<div class="notice"><ul class="utilichart"><li class="result">` +
 		`<span class="col namecol">${escHtml(st.name)}</span> ` +
-		`<span class="col abilitydesccol">${escHtml(st.effect)}</span> ` +
+		`${formatDescHtml(st.effect, 'abilitydesccol')} ` +
 		`</li><li style="clear: both"></li></ul></div>${footer}`
 	);
 }
 
-function wrapCollapsibleIfLarge(summaryText: string, itemsHtml: string[], forceCollapse = false): string {
+function wrapSearchResultsHtml(summaryText: string, itemsHtml: string[]): string {
 	const body = itemsHtml.join('');
-	if (forceCollapse || itemsHtml.length > COLLAPSE_THRESHOLD) {
+	if (itemsHtml.length > 1) {
 		return (
 			`<div class="notice"><details>` +
 			`<summary style="cursor:pointer;"><b>${escHtml(summaryText)} (${itemsHtml.length} results)</b></summary>` +
@@ -685,6 +706,40 @@ function wrapCollapsibleIfLarge(summaryText: string, itemsHtml: string[], forceC
 		);
 	}
 	return `<div class="notice">${body}</div>`;
+}
+
+function splitSearchExpressions(rawQuery: string): string[] {
+	return String(rawQuery || '')
+		.split(/\s*(?:,|&&|\band\b)\s*/i)
+		.map(s => s.trim())
+		.filter(Boolean);
+}
+
+function matchColumnValue(actualVal: string, op: string, expectedVal: string): boolean {
+	const actLower = actualVal.toLowerCase().trim();
+	const expLower = expectedVal.toLowerCase().trim();
+	const actNum = Number(actualVal.replace(/[^0-9.-]/g, ''));
+	const expNum = Number(expectedVal.replace(/[^0-9.-]/g, ''));
+	const bothNumeric = actualVal.trim() !== '' && !Number.isNaN(actNum) && expectedVal.trim() !== '' && !Number.isNaN(expNum);
+
+	if (op === '=') return actLower === expLower || actLower.includes(expLower) || (bothNumeric && actNum === expNum);
+	if (op === '!=') return actLower !== expLower && !actLower.includes(expLower);
+	if (op === '>=') return bothNumeric ? actNum >= expNum : actLower >= expLower;
+	if (op === '<=') return bothNumeric ? actNum <= expNum : actLower <= expLower;
+	if (op === '>') return bothNumeric ? actNum > expNum : actLower > expLower;
+	if (op === '<') return bothNumeric ? actNum < expNum : actLower < expLower;
+	return actLower.includes(expLower);
+}
+
+function lookupRawColumn(rawRow: Record<string, string>, colName: string): string | undefined {
+	const colId = toId(colName);
+	if (!colId) return undefined;
+	if (colId === 'pokemon' || colId === 'pokmon') return rawRow.pokmon || rawRow.pokemon;
+	if (colId === 'color') return rawRow.colour || rawRow.color;
+	if (colId === 'sheerforce' || colId === 'boostedbysheerforce') {
+		return rawRow.boostedbysheerforce || rawRow.sheerforce;
+	}
+	return rawRow[colId];
 }
 
 async function resolveHdtHtml(rawInput: string): Promise<string> {
@@ -736,7 +791,6 @@ async function resolveHMovepoolHtml(rawInput: string): Promise<string> {
 		allMoveMap.set(id, formatProperName(moveObj?.name || m));
 	}
 
-	const stabViable: string[] = [];
 	const viable: string[] = [];
 	const lessViable: string[] = [];
 	const monTypes = new Set<PokeType>(mon.types);
@@ -753,9 +807,7 @@ async function resolveHMovepoolHtml(rawInput: string): Promise<string> {
 				(moveObj.category === 'Physical' && isPhysicalBias) ||
 				(moveObj.category === 'Special' && !isPhysicalBias);
 
-			if (hasStab && (bp >= 60 || isComp)) {
-				stabViable.push(displayName);
-			} else if (isComp || bp >= 75 || (fitsStat && bp >= 50)) {
+			if ((hasStab && (bp >= 60 || isComp)) || isComp || bp >= 75 || (fitsStat && bp >= 50)) {
 				viable.push(displayName);
 			} else {
 				lessViable.push(displayName);
@@ -768,11 +820,8 @@ async function resolveHMovepoolHtml(rawInput: string): Promise<string> {
 	}
 
 	const sections: string[] = [];
-	if (stabViable.length) {
-		sections.push(`<div><b>STAB Viable:</b> ${escHtml(stabViable.join(', '))}</div>`);
-	}
 	if (viable.length) {
-		sections.push(`<div style="margin-top:4px;"><b>Viable:</b> ${escHtml(viable.join(', '))}</div>`);
+		sections.push(`<div><b>Viable:</b> ${escHtml(viable.join(', '))}</div>`);
 	}
 	if (lessViable.length) {
 		sections.push(`<div style="margin-top:4px;"><b>Less Viable:</b> ${escHtml(lessViable.join(', '))}</div>`);
@@ -791,107 +840,181 @@ async function resolveHMovepoolHtml(rawInput: string): Promise<string> {
 }
 
 async function resolveHMoveSearchHtml(rawInput: string): Promise<string> {
-	const query = rawInput.split(',')[0]?.trim() || '';
+	const query = rawInput.trim();
 	if (!query) {
-		throw new ChatError('Usage: -hms <search criteria>' as ToTranslate);
+		throw new ChatError('Usage: -hms <search criteria or Column = Value>' as ToTranslate);
 	}
 
 	await ensureHedgemonsData();
-	const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+	const expressions = splitSearchExpressions(query);
 	const pool = hedgeCache.customMoves.size ? hedgeCache.customMoves : hedgeCache.allMoves;
 
-	const matches: HedgeMove[] = [];
+	const dataMatches: HedgeMove[] = [];
+	const textMatches: HedgeMove[] = [];
+
 	for (const move of pool.values()) {
 		const hay =
 			`${move.name} ${move.type} ${move.category} ${move.range} ` +
 			`${move.otherProperties} ${move.distribution} ${move.desc}`.toLowerCase();
 
-		const ok = tokens.every(tok => {
-			const numMatch = tok.match(/^(bp|power|acc|accuracy|pp|prio|priority)([><=]+)(-?\d+)$/);
-			if (numMatch) {
-				const key = numMatch[1];
-				const op = numMatch[2];
-				const target = Number(numMatch[3]);
-				const actual =
-					key === 'bp' || key === 'power'
-						? move.basePower
-						: key === 'acc' || key === 'accuracy'
-							? move.accuracy === true
-								? 100
-								: move.accuracy
-							: key === 'pp'
-								? move.pp
-								: move.priority;
-				if (op === '>=') return actual >= target;
-				if (op === '<=') return actual <= target;
-				if (op === '>') return actual > target;
-				if (op === '<') return actual < target;
-				return actual === target;
+		let isDataMatch = false;
+		let isTextMatch = true;
+
+		for (const expr of expressions) {
+			const colExpr = expr.match(/^([A-Za-z0-9_. ?]+?)\s*(!=|>=|<=|=|>|<)\s*(.+)$/);
+			if (colExpr) {
+				const colVal = lookupRawColumn(move.rawRow, colExpr[1]);
+				if (colVal === undefined || !matchColumnValue(colVal, colExpr[2], colExpr[3])) {
+					isTextMatch = false;
+				} else {
+					isDataMatch = true;
+				}
+				continue;
 			}
-			if (tok === 'sheerforce' || tok === 'sf') return move.sheerForce;
-			return hay.includes(tok);
-		});
-		if (ok) matches.push(move);
+
+			for (const tok of expr.toLowerCase().split(/\s+/).filter(Boolean)) {
+				const numMatch = tok.match(/^(bp|power|acc|accuracy|pp|prio|priority)([><=]+)(-?\d+)$/);
+				if (numMatch) {
+					const key = numMatch[1];
+					const op = numMatch[2];
+					const target = Number(numMatch[3]);
+					const actual =
+						key === 'bp' || key === 'power'
+							? move.basePower
+							: key === 'acc' || key === 'accuracy'
+								? move.accuracy === true
+									? 100
+									: move.accuracy
+								: key === 'pp'
+									? move.pp
+									: move.priority;
+					const pass =
+						op === '>='
+							? actual >= target
+							: op === '<='
+								? actual <= target
+								: op === '>'
+									? actual > target
+									: op === '<'
+										? actual < target
+										: actual === target;
+					if (!pass) isTextMatch = false;
+					else isDataMatch = true;
+					continue;
+				}
+				if (tok === 'sheerforce' || tok === 'sf') {
+					if (!move.sheerForce) isTextMatch = false;
+					else isDataMatch = true;
+					continue;
+				}
+				if (move.type.toLowerCase() === tok || move.category.toLowerCase() === tok) {
+					isDataMatch = true;
+					continue;
+				}
+				if (!hay.includes(tok)) {
+					isTextMatch = false;
+				}
+			}
+		}
+
+		if (isDataMatch && isTextMatch) dataMatches.push(move);
+		else if (isTextMatch) textMatches.push(move);
 	}
 
-	if (!matches.length) {
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No Hedgemons moves found matching "${query}".` as ToTranslate);
 	}
 
-	return wrapCollapsibleIfLarge(`Hedgemons Move Search: ${query}`, matches.slice(0, 40).map(renderHedgeMoveHtml));
+	return wrapSearchResultsHtml(`Hedgemons Move Search: ${query}`, ordered.map(renderHedgeMoveHtml));
 }
 
 async function resolveHDexSearchHtml(rawInput: string): Promise<string> {
-	const query = rawInput.split(',')[0]?.trim() || '';
+	const query = rawInput.trim();
 	if (!query) {
-		throw new ChatError('Usage: -hds <search criteria>' as ToTranslate);
+		throw new ChatError('Usage: -hds <search criteria or Column = Value>' as ToTranslate);
 	}
 
 	await ensureHedgemonsData();
-	const tokens = query.toLowerCase().split(/\s+/).filter(Boolean);
+	const expressions = splitSearchExpressions(query);
 
-	const matches: HedgeMon[] = [];
+	const dataMatches: HedgeMon[] = [];
+	const textMatches: HedgeMon[] = [];
+
 	for (const mon of hedgeCache.mons.values()) {
 		const hay =
 			`${mon.name} ${mon.types.join(' ')} ${mon.ability1} ${mon.ability2} ${mon.hiddenAbility} ` +
-			`${mon.colour} ${mon.firstAppearance} ${mon.nfe ? 'nfe' : ''}`.toLowerCase();
+			`${mon.colour} ${mon.firstAppearance} ${mon.nfe}`.toLowerCase();
 
-		const ok = tokens.every(tok => {
-			const statMatch = tok.match(/^(hp|atk|attack|def|defense|spa|spd|spe|speed|bst)([><=]+)(\d+)$/);
-			if (statMatch) {
-				const k = statMatch[1];
-				const op = statMatch[2];
-				const target = Number(statMatch[3]);
-				const actual =
-					k === 'hp'
-						? mon.stats.hp
-						: k === 'atk' || k === 'attack'
-							? mon.stats.atk
-							: k === 'def' || k === 'defense'
-								? mon.stats.def
-								: k === 'spa'
-									? mon.stats.spa
-									: k === 'spd'
-										? mon.stats.spd
-										: k === 'spe' || k === 'speed'
-											? mon.stats.spe
-											: mon.stats.bst;
-				if (op === '>=') return actual >= target;
-				if (op === '<=') return actual <= target;
-				if (op === '>') return actual > target;
-				if (op === '<') return actual < target;
-				return actual === target;
+		let isDataMatch = false;
+		let isTextMatch = true;
+
+		for (const expr of expressions) {
+			const colExpr = expr.match(/^([A-Za-z0-9_. ?]+?)\s*(!=|>=|<=|=|>|<)\s*(.+)$/);
+			if (colExpr) {
+				const colVal = lookupRawColumn(mon.rawRow, colExpr[1]);
+				if (colVal === undefined || !matchColumnValue(colVal, colExpr[2], colExpr[3])) {
+					isTextMatch = false;
+				} else {
+					isDataMatch = true;
+				}
+				continue;
 			}
-			return hay.includes(tok);
-		});
-		if (ok) matches.push(mon);
+
+			for (const tok of expr.toLowerCase().split(/\s+/).filter(Boolean)) {
+				const statMatch = tok.match(/^(hp|atk|attack|def|defense|spa|spd|spe|speed|bst)([><=]+)(\d+)$/);
+				if (statMatch) {
+					const k = statMatch[1];
+					const op = statMatch[2];
+					const target = Number(statMatch[3]);
+					const actual =
+						k === 'hp'
+							? mon.stats.hp
+							: k === 'atk' || k === 'attack'
+								? mon.stats.atk
+								: k === 'def' || k === 'defense'
+									? mon.stats.def
+									: k === 'spa'
+										? mon.stats.spa
+										: k === 'spd'
+											? mon.stats.spd
+											: k === 'spe' || k === 'speed'
+												? mon.stats.spe
+												: mon.stats.bst;
+					const pass =
+						op === '>='
+							? actual >= target
+							: op === '<='
+								? actual <= target
+								: op === '>'
+									? actual > target
+									: op === '<'
+										? actual < target
+										: actual === target;
+					if (!pass) isTextMatch = false;
+					else isDataMatch = true;
+					continue;
+				}
+				if (mon.types.some(t => t.toLowerCase() === tok)) {
+					isDataMatch = true;
+					continue;
+				}
+				if (!hay.includes(tok)) {
+					isTextMatch = false;
+				}
+			}
+		}
+
+		if (isDataMatch && isTextMatch) dataMatches.push(mon);
+		else if (isTextMatch) textMatches.push(mon);
 	}
 
-	if (!matches.length) {
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No Hedgemons Pokémon found matching "${query}".` as ToTranslate);
 	}
 
-	return wrapCollapsibleIfLarge(`Hedgemons Dex Search: ${query}`, matches.slice(0, 40).map(renderHedgeMonHtml));
+	return wrapSearchResultsHtml(`Hedgemons Dex Search: ${query}`, ordered.map(renderHedgeMonHtml));
 }
 
 async function resolveHLearnHtml(rawInput: string): Promise<string> {
@@ -929,49 +1052,109 @@ async function resolveHLearnHtml(rawInput: string): Promise<string> {
 }
 
 async function resolveHAbilitySearchHtml(rawInput: string): Promise<string> {
-	const query = rawInput.split(',')[0]?.trim() || '';
+	const query = rawInput.trim();
 	if (!query) {
-		throw new ChatError('Usage: -has <ability search>' as ToTranslate);
+		throw new ChatError('Usage: -has <ability search or Column = Value>' as ToTranslate);
 	}
 
 	await ensureHedgemonsData();
-	const qLower = query.toLowerCase();
+	const expressions = splitSearchExpressions(query);
 	const pool = hedgeCache.customAbilities.size ? hedgeCache.customAbilities : hedgeCache.allAbilities;
-	const matches = Array.from(pool.values()).filter(
-		ab =>
-			ab.name.toLowerCase().includes(qLower) ||
-			ab.desc.toLowerCase().includes(qLower) ||
-			ab.distribution.toLowerCase().includes(qLower)
-	);
 
-	if (!matches.length) {
+	const dataMatches: HedgeAbility[] = [];
+	const textMatches: HedgeAbility[] = [];
+
+	for (const ab of pool.values()) {
+		const hay = `${ab.name} ${ab.desc} ${ab.distribution}`.toLowerCase();
+		let isDataMatch = false;
+		let isTextMatch = true;
+
+		for (const expr of expressions) {
+			const colExpr = expr.match(/^([A-Za-z0-9_. ?]+?)\s*(!=|>=|<=|=|>|<)\s*(.+)$/);
+			if (colExpr) {
+				const colVal = lookupRawColumn(ab.rawRow, colExpr[1]);
+				if (colVal === undefined || !matchColumnValue(colVal, colExpr[2], colExpr[3])) {
+					isTextMatch = false;
+				} else {
+					isDataMatch = true;
+				}
+				continue;
+			}
+
+			for (const tok of expr.toLowerCase().split(/\s+/).filter(Boolean)) {
+				if (ab.name.toLowerCase() === tok || toId(ab.name) === toId(tok)) {
+					isDataMatch = true;
+					continue;
+				}
+				if (!hay.includes(tok)) {
+					isTextMatch = false;
+				}
+			}
+		}
+
+		if (isDataMatch && isTextMatch) dataMatches.push(ab);
+		else if (isTextMatch) textMatches.push(ab);
+	}
+
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No Hedgemons abilities found matching "${query}".` as ToTranslate);
 	}
 
-	return wrapCollapsibleIfLarge(`Hedgemons Ability Search: ${query}`, matches.slice(0, 40).map(renderHedgeAbilityHtml));
+	return wrapSearchResultsHtml(`Hedgemons Ability Search: ${query}`, ordered.map(renderHedgeAbilityHtml));
 }
 
 async function resolveHItemSearchHtml(rawInput: string): Promise<string> {
-	const query = rawInput.split(',')[0]?.trim() || '';
+	const query = rawInput.trim();
 	if (!query) {
-		throw new ChatError('Usage: -his <item search>' as ToTranslate);
+		throw new ChatError('Usage: -his <item search or Column = Value>' as ToTranslate);
 	}
 
 	await ensureHedgemonsData();
-	const qLower = query.toLowerCase();
+	const expressions = splitSearchExpressions(query);
 	const pool = hedgeCache.customItems.size ? hedgeCache.customItems : hedgeCache.allItems;
-	const matches = Array.from(pool.values()).filter(
-		it =>
-			it.name.toLowerCase().includes(qLower) ||
-			it.desc.toLowerCase().includes(qLower) ||
-			it.exclusive.toLowerCase().includes(qLower)
-	);
 
-	if (!matches.length) {
+	const dataMatches: HedgeItem[] = [];
+	const textMatches: HedgeItem[] = [];
+
+	for (const it of pool.values()) {
+		const hay = `${it.name} ${it.desc} ${it.exclusive}`.toLowerCase();
+		let isDataMatch = false;
+		let isTextMatch = true;
+
+		for (const expr of expressions) {
+			const colExpr = expr.match(/^([A-Za-z0-9_. ?]+?)\s*(!=|>=|<=|=|>|<)\s*(.+)$/);
+			if (colExpr) {
+				const colVal = lookupRawColumn(it.rawRow, colExpr[1]);
+				if (colVal === undefined || !matchColumnValue(colVal, colExpr[2], colExpr[3])) {
+					isTextMatch = false;
+				} else {
+					isDataMatch = true;
+				}
+				continue;
+			}
+
+			for (const tok of expr.toLowerCase().split(/\s+/).filter(Boolean)) {
+				if (it.name.toLowerCase() === tok || toId(it.name) === toId(tok)) {
+					isDataMatch = true;
+					continue;
+				}
+				if (!hay.includes(tok)) {
+					isTextMatch = false;
+				}
+			}
+		}
+
+		if (isDataMatch && isTextMatch) dataMatches.push(it);
+		else if (isTextMatch) textMatches.push(it);
+	}
+
+	const ordered = [...dataMatches, ...textMatches];
+	if (!ordered.length) {
 		throw new ChatError(`No Hedgemons items found matching "${query}".` as ToTranslate);
 	}
 
-	return wrapCollapsibleIfLarge(`Hedgemons Item Search: ${query}`, matches.slice(0, 40).map(renderHedgeItemHtml));
+	return wrapSearchResultsHtml(`Hedgemons Item Search: ${query}`, ordered.map(renderHedgeItemHtml));
 }
 
 async function resolveHStatusHtml(rawInput: string): Promise<string> {
@@ -997,7 +1180,7 @@ async function resolveHStatusHtml(rawInput: string): Promise<string> {
 		throw new ChatError(`No Hedgemons status found matching "${query}".` as ToTranslate);
 	}
 
-	return wrapCollapsibleIfLarge(`Hedgemons Status Search: ${query}`, matches.map(renderHedgeStatusHtml));
+	return wrapSearchResultsHtml(`Hedgemons Status Search: ${query}`, matches.map(renderHedgeStatusHtml));
 }
 
 function dispatchDirectHtml(ctx: DirectHedgeContext, html: string, cmdName: string): void {
