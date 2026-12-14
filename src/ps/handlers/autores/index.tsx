@@ -1,5 +1,6 @@
 import { PSNoPrefixHelp } from '@/cache';
 import { owner, prefix, username } from '@/config/ps';
+import { hasPendingCodeBuffer } from '@/ps/commands/codeshare';
 import { formatUnits, parseUnits } from '@/ps/handlers/autores/units';
 import getSecretFunction from '@/secrets/functions';
 import { fromHumanTime } from '@/utils/humanTime';
@@ -16,6 +17,14 @@ export function autoResHandler(message: PSMessage) {
 	if (message.content.startsWith('|')) return; // Exclude PS stuff like `|closepage|` and `|requestpage|`
 
 	if (message.awaited) return; // Don't do this if the user submitted a valid prompt response
+	const trimmedContent = message.content.trim();
+	if (
+		/^!code(?:html)?\b/i.test(trimmedContent) ||
+		(/^\/raw\s*<div\b/i.test(trimmedContent) && /class="[^"]*\bcode\b/i.test(trimmedContent)) ||
+		hasPendingCodeBuffer(message.author.userid)
+	) {
+		return;
+	}
 
 	const helpMessage = `Hi, I'm ${username}, a chatbot by ${owner}! My prefix is \`\`${prefix}\`\` - try \`\`${prefix}help\`\` or \`\`${prefix}commands!\`\``;
 	if (toId(message.content) === message.parent.status.userid && message.content.endsWith('?')) {

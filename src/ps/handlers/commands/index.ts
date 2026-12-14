@@ -2,6 +2,7 @@ import { PSRoomConfigs } from '@/cache';
 import { isGlobalBot, prefix } from '@/config/ps';
 import { LanguageMap, i18n } from '@/i18n';
 import { getLanguage } from '@/i18n/language';
+import { tryHandleDirectCodeMessage } from '@/ps/commands/codeshare';
 import { checkCooldown, setCooldown } from '@/ps/handlers/commands/cooldown';
 import { LivePSStuff } from '@/sentinel/live';
 import { ChatError } from '@/utils/chatError';
@@ -31,6 +32,8 @@ export async function commandHandler(message: PSMessage, indirect: IndirectCtx |
 	if (message.author.userid === message.parent.status.userid) return; // Botception!
 
 	const messageContent = indirect?.type === 'run' ? indirect.command : message.content;
+
+	if (!indirect && (await tryHandleDirectCodeMessage({ message, client: message.parent }))) return;
 
 	if (!messageContent.startsWith(prefix)) return;
 
