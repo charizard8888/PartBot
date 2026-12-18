@@ -3,8 +3,59 @@ import { ChatError } from '@/utils/chatError';
 import type { NoTranslate, ToTranslate } from '@/i18n/types';
 import type { PSCommand } from '@/types/chat';
 
-const ALLOWED_USERS = new Set(['fluxrays', 'diemond35472']);
-const DEFAULT_ROOM = 'groupchat-fluxrays-z';
+const ALLOWED_USERS = new Set([
+	// Room Owners (#)
+	'aquaticpanic',
+	'piikiki4',
+	'snaquaza',
+	'woo',
+	// Moderators (@)
+	'emikatana',
+	'gekokeso',
+	'itstwoocold',
+	'merrydium',
+	'methridium',
+	'pechanerd',
+	'scoopapa',
+	// Drivers (%)
+	'athenastrive9',
+	'celeryyyy',
+	'duom2',
+	'holleon',
+	'merrysquad',
+	'minamisimp',
+	'mrfootgod',
+	'mrskeletongod',
+	'mrstockinggod',
+	'pqrdg',
+	'retrosquad',
+	'yvonneon',
+	'yvspookeon',
+	'zxgzxg',
+	// Bots (*)
+	'blizardz',
+	'partbot',
+	'partprofessor',
+	'sinterklaas',
+	// Voices (+)
+	'appletunfan11',
+	'brotorterra',
+	'charizard8888',
+	'diemond35472',
+	'earl',
+	'gluke',
+	'iforgetwhyimhere',
+	'jumpheart',
+	'ludicrousity',
+	'mimik909',
+	'mintlyfresh',
+	'mossysandwich',
+	'snowpiranhaplant',
+	'toxicariados',
+	// Existing allowlisted user
+	'fluxrays',
+]);
+const DEFAULT_ROOM = 'petmods';
 const MULTILINE_BUFFER_MS = 200;
 
 const DEX_SOURCES = [
@@ -14,9 +65,24 @@ const DEX_SOURCES = [
 ];
 
 const ALL_TYPES = [
-	'Normal', 'Fire', 'Water', 'Electric', 'Grass', 'Ice',
-	'Fighting', 'Poison', 'Ground', 'Flying', 'Psychic', 'Bug',
-	'Rock', 'Ghost', 'Dragon', 'Dark', 'Steel', 'Fairy',
+	'Normal',
+	'Fire',
+	'Water',
+	'Electric',
+	'Grass',
+	'Ice',
+	'Fighting',
+	'Poison',
+	'Ground',
+	'Flying',
+	'Psychic',
+	'Bug',
+	'Rock',
+	'Ghost',
+	'Dragon',
+	'Dark',
+	'Steel',
+	'Fairy',
 ] as const;
 
 type PokeType = (typeof ALL_TYPES)[number];
@@ -24,8 +90,9 @@ type PokeType = (typeof ALL_TYPES)[number];
 interface DexEntryRecord {
 	name?: string;
 	n?: string;
+	types?: string[];
 	type?: string;
-	t?: string;
+	t?: string | string[];
 	category?: string;
 	cat?: string;
 	c?: string;
@@ -34,94 +101,25 @@ interface DexEntryRecord {
 	pp?: number;
 	accuracy?: boolean | number;
 	acc?: boolean | number;
+	shortDesc?: string;
+	desc?: string;
+	d?: string;
+	sd?: string;
 	mons?: Record<string, DexEntryRecord>;
+	sdMons?: Record<string, DexEntryRecord>;
 	dmMoves?: Record<string, DexEntryRecord>;
+	moves?: Record<string, DexEntryRecord>;
 	abilities?: Record<string, DexEntryRecord>;
 }
 
 interface DexMinPayload {
 	sdMons?: Record<string, DexEntryRecord>;
+	mons?: Record<string, DexEntryRecord>;
+	moves?: Record<string, DexEntryRecord>;
+	dmMoves?: Record<string, DexEntryRecord>;
+	abilities?: Record<string, DexEntryRecord>;
 	mods?: Record<string, DexEntryRecord>;
 }
-
-const TYPE_MAP: Record<string, PokeType> = {
-	normal: 'Normal', fire: 'Fire', water: 'Water', electric: 'Electric', grass: 'Grass', ice: 'Ice',
-	fighting: 'Fighting', fighitng: 'Fighting', poison: 'Poison', ground: 'Ground', flying: 'Flying',
-	psychic: 'Psychic', bug: 'Bug', rock: 'Rock', ghost: 'Ghost', dragon: 'Dragon', dark: 'Dark',
-	steel: 'Steel', fairy: 'Fairy',
-};
-
-const CHART: Record<PokeType, Partial<Record<PokeType, number>>> = {
-	Normal: { Rock: 0.5, Ghost: 0, Steel: 0.5 },
-	Fire: { Fire: 0.5, Water: 0.5, Grass: 2, Ice: 2, Bug: 2, Rock: 0.5, Dragon: 0.5, Steel: 2 },
-	Water: { Fire: 2, Water: 0.5, Grass: 0.5, Ground: 2, Rock: 2, Dragon: 0.5 },
-	Electric: { Water: 2, Electric: 0.5, Grass: 0.5, Ground: 0, Flying: 2, Dragon: 0.5 },
-	Grass: {
-		Fire: 0.5, Water: 2, Grass: 0.5, Poison: 0.5, Ground: 2,
-		Flying: 0.5, Bug: 0.5, Rock: 2, Dragon: 0.5, Steel: 0.5,
-	},
-	Ice: { Fire: 0.5, Water: 0.5, Grass: 2, Ice: 0.5, Ground: 2, Flying: 2, Dragon: 2, Steel: 0.5 },
-	Fighting: {
-		Normal: 2, Ice: 2, Poison: 0.5, Flying: 0.5, Psychic: 0.5,
-		Bug: 0.5, Rock: 2, Ghost: 0, Dark: 2, Steel: 2, Fairy: 0.5,
-	},
-	Poison: { Grass: 2, Poison: 0.5, Ground: 0.5, Rock: 0.5, Ghost: 0.5, Steel: 0, Fairy: 2 },
-	Ground: { Fire: 2, Electric: 2, Grass: 0.5, Poison: 2, Flying: 0, Bug: 0.5, Rock: 2, Steel: 2 },
-	Flying: { Electric: 0.5, Grass: 2, Fighting: 2, Bug: 2, Rock: 0.5, Steel: 0.5 },
-	Psychic: { Fighting: 2, Poison: 2, Psychic: 0.5, Dark: 0, Steel: 0.5 },
-	Bug: {
-		Fire: 0.5, Grass: 2, Fighting: 0.5, Poison: 0.5, Flying: 0.5,
-		Psychic: 2, Ghost: 0.5, Dark: 2, Steel: 0.5, Fairy: 0.5,
-	},
-	Rock: { Fire: 2, Ice: 2, Fighting: 0.5, Ground: 0.5, Flying: 2, Bug: 2, Steel: 0.5 },
-	Ghost: { Normal: 0, Psychic: 2, Ghost: 2, Dark: 0.5 },
-	Dragon: { Dragon: 2, Steel: 0.5, Fairy: 0 },
-	Dark: { Fighting: 0.5, Psychic: 2, Ghost: 2, Dark: 0.5, Fairy: 0.5 },
-	Steel: { Fire: 0.5, Water: 0.5, Electric: 0.5, Ice: 2, Rock: 2, Steel: 0.5, Fairy: 2 },
-	Fairy: { Fire: 0.5, Fighting: 2, Poison: 0.5, Dragon: 2, Dark: 2, Steel: 0.5 },
-};
-
-const CAT_MAP: Record<string, string> = {
-	physical: 'Physical', phys: 'Physical',
-	special: 'Special', spec: 'Special',
-	status: 'Status', stat: 'Status',
-};
-
-const KNOWN_ABILITIES = new Map<string, string>([
-	['speedboost', 'Speed Boost'], ['soundproof', 'Soundproof'], ['drizzle', 'Drizzle'],
-	['drought', 'Drought'], ['sandstream', 'Sand Stream'], ['snowwarning', 'Snow Warning'],
-	['intimidate', 'Intimidate'], ['levitate', 'Levitate'], ['suctioncups', 'Suction Cups'],
-	['suctiomcaps', 'Suction Cups'], ['megalauncher', 'Mega Launcher'], ['unaware', 'Unaware'],
-	['magicguard', 'Magic Guard'], ['magicbounce', 'Magic Bounce'], ['regenerator', 'Regenerator'],
-	['prankster', 'Prankster'], ['sheerforce', 'Sheer Force'], ['technician', 'Technician'],
-	['multiscale', 'Multiscale'], ['shadowtag', 'Shadow Tag'], ['arenatrap', 'Arena Trap'],
-	['sturdy', 'Sturdy'], ['filter', 'Filter'], ['solidrock', 'Solid Rock'], ['prismarmor', 'Prism Armor'],
-	['download', 'Download'], ['cursedbody', 'Cursed Body'], ['flashfire', 'Flash Fire'],
-	['blaze', 'Blaze'], ['innerfocus', 'Inner Focus'], ['pixilate', 'Pixilate'], ['slushrush', 'Slush Rush'],
-	['swiftswim', 'Swift Swim'], ['windrider', 'Wind Rider'], ['stormcycle', 'Storm Cycle'],
-	['arcticarmor', 'Arctic Armor'], ['fissureinthefog', 'Fissure in the Fog'],
-]);
-
-const MOVE_OVERRIDES = new Map<string, string>([
-	['liqiudation', 'Liquidation'], ['universalmoves', 'Universal Moves'], ['uturn', 'U-Turn'],
-	['u-turn', 'U-Turn'], ['willowisp', 'Will-O-Wisp'], ['doubleedge', 'Double-Edge'],
-	['trickortreat', 'Trick-or-Treat'], ['knockoff', 'Knock Off'], ['bulkup', 'Bulk Up'],
-	['brickbreak', 'Brick Break'], ['closecombat', 'Close Combat'], ['drainpunch', 'Drain Punch'],
-	['gunkshot', 'Gunk Shot'], ['jetpunch', 'Jet Punch'], ['raindance', 'Rain Dance'],
-	['skyuppercut', 'Sky Uppercut'], ['sludgewave', 'Sludge Wave'], ['sparklyrush', 'Sparkly Rush'],
-]);
-
-const SMALL_WORDS = new Set(['of', 'the', 'and', 'in', 'on', 'to', 'a', 'an', 'for', 'with']);
-
-const EXTRA_HEADERS = new Set([
-	'moveset', 'learnset', 'important', 'flavor', 'stats', 'stat',
-	'ability', 'abilities', 'type', 'types', 'moves', 'unique moves', 'notes',
-]);
-
-const CUSTOM_ITEM_SKIP = new Set([
-	'stats', 'stat', 'ability', 'abilities', 'type', 'types',
-	'name', 'pokemon', 'pokémon', 'mon',
-]);
 
 interface MoveSpec {
 	isMove: boolean;
@@ -147,6 +145,7 @@ interface SpreadChunk {
 	types: PokeType[];
 	stats: StatsObj | null;
 	abilities: string[];
+	moves: string[];
 	extraText: string;
 }
 
@@ -161,7 +160,7 @@ interface DirectMessageContext {
 		send?: (msg: NoTranslate) => void;
 		parent?: { send?: (msg: NoTranslate) => void };
 	};
-	client?: { send?: (msg: NoTranslate) => void };
+	client?: { connection?: unknown; send?: (msg: NoTranslate) => void };
 	send?: (msg: NoTranslate) => void;
 }
 
@@ -172,6 +171,170 @@ interface PendingCodeBuffer {
 	timer: ReturnType<typeof setTimeout>;
 }
 
+const TYPE_MAP: Record<string, PokeType> = {
+	normal: 'Normal',
+	fire: 'Fire',
+	water: 'Water',
+	electric: 'Electric',
+	grass: 'Grass',
+	ice: 'Ice',
+	fighting: 'Fighting',
+	poison: 'Poison',
+	ground: 'Ground',
+	flying: 'Flying',
+	psychic: 'Psychic',
+	bug: 'Bug',
+	rock: 'Rock',
+	ghost: 'Ghost',
+	dragon: 'Dragon',
+	dark: 'Dark',
+	steel: 'Steel',
+	fairy: 'Fairy',
+};
+
+const CHART: Record<PokeType, Partial<Record<PokeType, number>>> = {
+	Normal: { Rock: 0.5, Ghost: 0, Steel: 0.5 },
+	Fire: { Fire: 0.5, Water: 0.5, Grass: 2, Ice: 2, Bug: 2, Rock: 0.5, Dragon: 0.5, Steel: 2 },
+	Water: { Fire: 2, Water: 0.5, Grass: 0.5, Ground: 2, Rock: 2, Dragon: 0.5 },
+	Electric: { Water: 2, Electric: 0.5, Grass: 0.5, Ground: 0, Flying: 2, Dragon: 0.5 },
+	Grass: {
+		Fire: 0.5,
+		Water: 2,
+		Grass: 0.5,
+		Poison: 0.5,
+		Ground: 2,
+		Flying: 0.5,
+		Bug: 0.5,
+		Rock: 2,
+		Dragon: 0.5,
+		Steel: 0.5,
+	},
+	Ice: { Fire: 0.5, Water: 0.5, Grass: 2, Ice: 0.5, Ground: 2, Flying: 2, Dragon: 2, Steel: 0.5 },
+	Fighting: {
+		Normal: 2,
+		Ice: 2,
+		Poison: 0.5,
+		Flying: 0.5,
+		Psychic: 0.5,
+		Bug: 0.5,
+		Rock: 2,
+		Ghost: 0,
+		Dark: 2,
+		Steel: 2,
+		Fairy: 0.5,
+	},
+	Poison: { Grass: 2, Poison: 0.5, Ground: 0.5, Rock: 0.5, Ghost: 0.5, Steel: 0, Fairy: 2 },
+	Ground: { Fire: 2, Electric: 2, Grass: 0.5, Poison: 2, Flying: 0, Bug: 0.5, Rock: 2, Steel: 2 },
+	Flying: { Electric: 0.5, Grass: 2, Fighting: 2, Bug: 2, Rock: 0.5, Steel: 0.5 },
+	Psychic: { Fighting: 2, Poison: 2, Psychic: 0.5, Dark: 0, Steel: 0.5 },
+	Bug: {
+		Fire: 0.5,
+		Grass: 2,
+		Fighting: 0.5,
+		Poison: 0.5,
+		Flying: 0.5,
+		Psychic: 2,
+		Ghost: 0.5,
+		Dark: 2,
+		Steel: 0.5,
+		Fairy: 0.5,
+	},
+	Rock: { Fire: 2, Ice: 2, Fighting: 0.5, Ground: 0.5, Flying: 2, Bug: 2, Steel: 0.5 },
+	Ghost: { Normal: 0, Psychic: 2, Ghost: 2, Dark: 0.5 },
+	Dragon: { Dragon: 2, Steel: 0.5, Fairy: 0 },
+	Dark: { Fighting: 0.5, Psychic: 2, Ghost: 2, Dark: 0.5, Fairy: 0.5 },
+	Steel: { Fire: 0.5, Water: 0.5, Electric: 0.5, Ice: 2, Rock: 2, Steel: 0.5, Fairy: 2 },
+	Fairy: { Fire: 0.5, Fighting: 2, Poison: 0.5, Dragon: 2, Dark: 2, Steel: 0.5 },
+};
+
+const CAT_MAP: Record<string, string> = {
+	physical: 'Physical',
+	phys: 'Physical',
+	special: 'Special',
+	spec: 'Special',
+	status: 'Status',
+	stat: 'Status',
+};
+
+const KNOWN_ABILITIES = new Map<string, string>([
+	['speedboost', 'Speed Boost'],
+	['soundproof', 'Soundproof'],
+	['drizzle', 'Drizzle'],
+	['drought', 'Drought'],
+	['sandstream', 'Sand Stream'],
+	['snowwarning', 'Snow Warning'],
+	['intimidate', 'Intimidate'],
+	['levitate', 'Levitate'],
+	['suctioncups', 'Suction Cups'],
+	['megalauncher', 'Mega Launcher'],
+	['unaware', 'Unaware'],
+	['magicguard', 'Magic Guard'],
+	['magicbounce', 'Magic Bounce'],
+	['regenerator', 'Regenerator'],
+	['prankster', 'Prankster'],
+	['sheerforce', 'Sheer Force'],
+	['technician', 'Technician'],
+	['multiscale', 'Multiscale'],
+	['shadowtag', 'Shadow Tag'],
+	['arenatrap', 'Arena Trap'],
+	['sturdy', 'Sturdy'],
+	['filter', 'Filter'],
+	['solidrock', 'Solid Rock'],
+	['prismarmor', 'Prism Armor'],
+	['download', 'Download'],
+	['cursedbody', 'Cursed Body'],
+	['flashfire', 'Flash Fire'],
+	['blaze', 'Blaze'],
+	['innerfocus', 'Inner Focus'],
+	['pixilate', 'Pixilate'],
+	['slushrush', 'Slush Rush'],
+	['swiftswim', 'Swift Swim'],
+	['windrider', 'Wind Rider'],
+	['stormcycle', 'Storm Cycle'],
+	['arcticarmor', 'Arctic Armor'],
+	['fissureinthefog', 'Fissure in the Fog'],
+]);
+
+const MOVE_OVERRIDES = new Map<string, string>([
+	['universalmoves', 'Universal Moves'],
+	['uturn', 'U-Turn'],
+	['u-turn', 'U-Turn'],
+	['willowisp', 'Will-O-Wisp'],
+	['doubleedge', 'Double-Edge'],
+	['trickortreat', 'Trick-or-Treat'],
+	['knockoff', 'Knock Off'],
+	['bulkup', 'Bulk Up'],
+	['brickbreak', 'Brick Break'],
+	['closecombat', 'Close Combat'],
+	['drainpunch', 'Drain Punch'],
+	['gunkshot', 'Gunk Shot'],
+	['jetpunch', 'Jet Punch'],
+	['raindance', 'Rain Dance'],
+	['skyuppercut', 'Sky Uppercut'],
+	['sludgewave', 'Sludge Wave'],
+	['sparklyrush', 'Sparkly Rush'],
+]);
+
+const SMALL_WORDS = new Set(['of', 'the', 'and', 'in', 'on', 'to', 'a', 'an', 'for', 'with']);
+
+const EXTRA_HEADERS = new Set([
+	'moveset',
+	'learnset',
+	'important',
+	'flavor',
+	'stats',
+	'stat',
+	'ability',
+	'abilities',
+	'type',
+	'types',
+	'moves',
+	'unique moves',
+	'notes',
+]);
+
+const CUSTOM_ITEM_SKIP = new Set(['stats', 'stat', 'ability', 'abilities', 'type', 'types', 'name', 'pokemon', 'pokÃ©mon', 'mon']);
+
 const pendingBuffers = new Map<string, PendingCodeBuffer>();
 
 const dexCache = {
@@ -181,9 +344,15 @@ const dexCache = {
 	moveMap: new Map<string, string>(),
 	moveDataMap: new Map<string, Omit<MoveSpec, 'isMove'>>(),
 	abilMap: new Map<string, string>(),
+	abilDescMap: new Map<string, string>(),
+	customMoveIds: new Set<string>(),
+	customAbilityIds: new Set<string>(),
 };
 
-const cleanKey = (s: unknown): string => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+const cleanKey = (s: unknown): string =>
+	String(s || '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]/g, '');
 
 const escIv = (s: unknown): string =>
 	String(s || '')
@@ -206,9 +375,9 @@ function decodeHtmlEntities(str: string): string {
 }
 
 function unwrapShowdownCodeHtml(raw: string): string {
-	let s = String(raw || '').replace(/\r\n?/g, '\n').trim();
-	// Showdown turns "!code <multiline>" into:
-	// /raw <div class="infobox"><details class="readmore code" ...><summary>line1<br />line2</summary>line3<br />line4</details></div>
+	let s = String(raw || '')
+		.replace(/\r\n?/g, '\n')
+		.trim();
 	if (/^\/raw\s*<div\b/i.test(s) || /<details\b[^>]*class="[^"]*\bcode\b/i.test(s)) {
 		s = s
 			.replace(/^\/raw\s*/i, '')
@@ -265,29 +434,56 @@ function looksProperName(val: unknown, key: string): val is string {
 	return /[A-Z]/.test(t) && !/^[A-Z0-9_]+$/.test(t);
 }
 
-function indexEntries(obj: unknown, targetMap: Map<string, string>, isMoveObj: boolean): void {
+function indexEntries(
+	obj: unknown,
+	targetMap: Map<string, string>,
+	kind: 'mon' | 'move' | 'ability',
+	markCustom = false
+): void {
 	if (!obj || typeof obj !== 'object') return;
 	for (const [k, v] of Object.entries(obj as Record<string, DexEntryRecord>)) {
 		const ck = cleanKey(k);
 		if (!ck) continue;
 		if (v && typeof v === 'object') {
 			const cand = v.name || v.n;
+			const displayName = looksProperName(cand, k) ? cand.trim() : smartTitleCase(String(cand || k));
 			if (looksProperName(cand, k)) {
-				targetMap.set(ck, cand.trim());
+				targetMap.set(ck, displayName);
 			} else if (!targetMap.has(ck)) {
-				targetMap.set(ck, smartTitleCase(String(cand || k)));
+				targetMap.set(ck, displayName);
 			}
-			if (isMoveObj) {
+			const nameCk = cleanKey(displayName);
+			if (markCustom) {
+				if (kind === 'move') {
+					dexCache.customMoveIds.add(ck);
+					if (nameCk) dexCache.customMoveIds.add(nameCk);
+				} else if (kind === 'ability') {
+					dexCache.customAbilityIds.add(ck);
+					if (nameCk) dexCache.customAbilityIds.add(nameCk);
+				}
+			}
+			if (kind === 'move') {
 				const mType = TYPE_MAP[cleanKey(v.type || v.t || '')] || null;
 				const mCat = CAT_MAP[cleanKey(v.category || v.cat || v.c || '')] || null;
 				const mBp = typeof v.basePower === 'number' ? v.basePower : typeof v.bp === 'number' ? v.bp : null;
 				const mPp = typeof v.pp === 'number' ? v.pp : null;
 				let mAcc: string | null = null;
-				if (v.accuracy === true || v.acc === true) mAcc = '—';
+				if (v.accuracy === true || v.acc === true) mAcc = 'â€”';
 				else if (typeof v.accuracy === 'number') mAcc = `${v.accuracy}%`;
 				else if (typeof v.acc === 'number') mAcc = `${v.acc}%`;
-				if (mType || mCat || mBp !== null || mPp !== null || mAcc !== null) {
-					dexCache.moveDataMap.set(ck, { type: mType, cat: mCat, bp: mBp, pp: mPp, acc: mAcc });
+				const existing = dexCache.moveDataMap.get(ck);
+				dexCache.moveDataMap.set(ck, {
+					type: mType || existing?.type || null,
+					cat: mCat || existing?.cat || null,
+					bp: mBp !== null ? mBp : (existing?.bp ?? null),
+					pp: mPp !== null ? mPp : (existing?.pp ?? null),
+					acc: mAcc !== null ? mAcc : (existing?.acc ?? null),
+				});
+			} else if (kind === 'ability') {
+				const desc = String(v.shortDesc || v.sd || v.desc || v.d || '').trim();
+				if (desc) {
+					dexCache.abilDescMap.set(ck, desc);
+					if (nameCk) dexCache.abilDescMap.set(nameCk, desc);
 				}
 			}
 		} else if (!targetMap.has(ck)) {
@@ -313,20 +509,29 @@ async function ensureDex(): Promise<void> {
 			dexCache.moveMap.clear();
 			dexCache.moveDataMap.clear();
 			dexCache.abilMap.clear();
+			dexCache.abilDescMap.clear();
+			dexCache.customMoveIds.clear();
+			dexCache.customAbilityIds.clear();
 
 			for (const [k, v] of KNOWN_ABILITIES.entries()) dexCache.abilMap.set(k, v);
 			for (const [k, v] of MOVE_OVERRIDES.entries()) dexCache.moveMap.set(k, v);
 
-			indexEntries(pokedex, dexCache.monMap, false);
-			indexEntries(moves, dexCache.moveMap, true);
+			indexEntries(pokedex, dexCache.monMap, 'mon', false);
+			indexEntries(moves, dexCache.moveMap, 'move', false);
 
 			if (dexMin && typeof dexMin === 'object') {
-				indexEntries(dexMin.sdMons, dexCache.monMap, false);
+				indexEntries(dexMin.sdMons, dexCache.monMap, 'mon', false);
+				indexEntries(dexMin.mons, dexCache.monMap, 'mon', false);
+				indexEntries(dexMin.moves, dexCache.moveMap, 'move', false);
+				indexEntries(dexMin.dmMoves, dexCache.moveMap, 'move', false);
+				indexEntries(dexMin.abilities, dexCache.abilMap, 'ability', false);
 				for (const mod of Object.values(dexMin.mods || {})) {
 					if (!mod || typeof mod !== 'object') continue;
-					indexEntries(mod.mons, dexCache.monMap, false);
-					indexEntries(mod.dmMoves, dexCache.moveMap, true);
-					indexEntries(mod.abilities, dexCache.abilMap, false);
+					indexEntries(mod.mons, dexCache.monMap, 'mon', false);
+					indexEntries(mod.sdMons, dexCache.monMap, 'mon', false);
+					indexEntries(mod.moves, dexCache.moveMap, 'move', true);
+					indexEntries(mod.dmMoves, dexCache.moveMap, 'move', true);
+					indexEntries(mod.abilities, dexCache.abilMap, 'ability', true);
 				}
 			}
 			dexCache.loaded = true;
@@ -375,11 +580,18 @@ function fuzzyLookup(ck: string, map: Map<string, string>): string | null {
 }
 
 function extractTypes(str: string): PokeType[] {
-	const raw = String(str || '').replace(/\(.*?\)/g, '').trim();
+	const raw = String(str || '')
+		.replace(/\(.*?\)/g, '')
+		.trim();
 	if (!raw) return [];
 	const tokens = raw
 		.split(/[\s\t\/|\-,&]+/)
-		.map(s => s.trim().toLowerCase().replace(/[^a-z]/g, ''))
+		.map(s =>
+			s
+				.trim()
+				.toLowerCase()
+				.replace(/[^a-z]/g, '')
+		)
 		.filter(w => w && w !== 'type' && w !== 'types' && w !== 'typing' && w !== 'and');
 	if (!tokens.length || tokens.length > 3) return [];
 	const out: PokeType[] = [];
@@ -391,7 +603,9 @@ function extractTypes(str: string): PokeType[] {
 }
 
 function extractStats(str: string): StatsObj | null {
-	const s = String(str || '').replace(/\(bst\s*[:=]?\s*\d+\)/gi, '').trim();
+	const s = String(str || '')
+		.replace(/\(bst\s*[:=]?\s*\d+\)/gi, '')
+		.trim();
 	const delim = s.match(
 		/(?:^|[^\d])(\d{1,3})\s*(?:[\/|,\t]+|\s+)\s*(\d{1,3})\s*(?:[\/|,\t]+|\s+)\s*(\d{1,3})\s*(?:[\/|,\t]+|\s+)\s*(\d{1,3})\s*(?:[\/|,\t]+|\s+)\s*(\d{1,3})\s*(?:[\/|,\t]+|\s+)\s*(\d{1,3})(?:$|[^\d])/
 	);
@@ -433,6 +647,15 @@ function resolveAbility(raw: string): string {
 	const s = String(raw || '').trim();
 	if (!s) return '';
 	const hit = fuzzyLookup(cleanKey(s), dexCache.abilMap);
+	return hit || smartTitleCase(s);
+}
+
+function resolveMoveName(raw: string): string {
+	const s = String(raw || '').trim();
+	if (!s) return '';
+	const ck = cleanKey(s);
+	if (MOVE_OVERRIDES.has(ck)) return MOVE_OVERRIDES.get(ck)!;
+	const hit = fuzzyLookup(ck, dexCache.moveMap);
 	return hit || smartTitleCase(s);
 }
 
@@ -494,7 +717,12 @@ function parseMoveSpec(title: string, desc: string, declaredAbilities: string[])
 	if (isDeclaredAbility) {
 		return { isMove: false, type: null, cat: null, bp: null, pp: null, acc: null };
 	}
-	if (!hasMetric && !hasCat && !isDexMove && (isDexAbility || (wordCount >= 14 && numberCount <= 3) || nonMoveHint.test(combined))) {
+	if (
+		!hasMetric &&
+		!hasCat &&
+		!isDexMove &&
+		(isDexAbility || (wordCount >= 14 && numberCount <= 3) || nonMoveHint.test(combined))
+	) {
 		return { isMove: false, type: null, cat: null, bp: null, pp: null, acc: null };
 	}
 
@@ -508,7 +736,7 @@ function parseMoveSpec(title: string, desc: string, declaredAbilities: string[])
 	const bpMatch = combined.match(/\b(\d{1,3})\s*bp\b/i) || combined.match(/\b(?:bp|base\s*power)\s*[:=]?\s*(\d{1,3})\b/i);
 	if (bpMatch) bp = Number(bpMatch[1]);
 
-	const ppMatch = combined.match(/\b(\d{1,2})\s*pp\b/i) || combined.match(/\bpp\s*[:=]?\s*(\d{1,2})\b/i);
+	const ppMatch = combined.match(/\b(\d{1,2})\s*pp\b/i) || combined.match(/\bpp\s*[:=]?\s*\d{1,2}\b/i);
 	if (ppMatch) pp = Number(ppMatch[1]);
 
 	const accMatch =
@@ -516,7 +744,7 @@ function parseMoveSpec(title: string, desc: string, declaredAbilities: string[])
 		combined.match(/\b(\d{1,3})\s*(?:acc|accuracy)\b/i) ||
 		combined.match(/\b(?:acc|accuracy)\s*[:=]?\s*(\d{1,3})\s*%?\b/i);
 	if (accMatch) acc = `${accMatch[1]}%`;
-	else if (/\b(?:never\s*miss(?:es)?|always\s*hit(?:s)?)\b/i.test(combined)) acc = '—';
+	else if (/\b(?:never\s*miss(?:es)?|always\s*hit(?:s)?)\b/i.test(combined)) acc = 'â€”';
 
 	for (const t of Object.keys(TYPE_MAP)) {
 		if (new RegExp(`\\b${t}\\b`, 'i').test(combined) && !/^type$/i.test(t)) {
@@ -535,30 +763,40 @@ function parseMoveSpec(title: string, desc: string, declaredAbilities: string[])
 
 function formatMoveBadgesHtml(spec: MoveSpec): string {
 	const badges: string[] = [];
-	if (spec.type) {
-		badges.push(iconImgHtml(typeSpriteUrl(spec.type), spec.type));
-	}
-	if (spec.cat) {
-		badges.push(iconImgHtml(catSpriteUrl(spec.cat), spec.cat));
-	}
+	if (spec.type) badges.push(iconImgHtml(typeSpriteUrl(spec.type), spec.type));
+	if (spec.cat) badges.push(iconImgHtml(catSpriteUrl(spec.cat), spec.cat));
 	const meta: string[] = [];
 	if (spec.bp !== null && spec.bp > 0) meta.push(`${spec.bp} BP`);
 	if (spec.pp !== null) meta.push(`${spec.pp} PP`);
 	if (spec.acc !== null) meta.push(`${spec.acc}`);
-	const compactTag = meta.length ? ` <span style="color:#9fb0c7;font-size:11px;">(${escIv(meta.join(' · '))})</span>` : '';
+	const compactTag = meta.length
+		? ` <span style="color:#9fb0c7;font-size:11px;">(${escIv(meta.join(' Â· '))})</span>`
+		: '';
 	return `${badges.join('')}${compactTag}`;
 }
 
 function chunkMovesSix(moves: string[]): string[] {
 	const out: string[] = [];
 	for (let i = 0; i < moves.length; i += 6) {
-		out.push(moves.slice(i, i + 6).map(m => escIv(m)).join(', '));
+		out.push(
+			moves
+				.slice(i, i + 6)
+				.map(m => escIv(m))
+				.join(', ')
+		);
 	}
 	return out;
 }
 
-function formatExtraRichHtml(rawExtra: string, declaredAbilities: string[]): { html: string; count: number } {
-	const lines = String(rawExtra || '').split('\n').map(l => l.trim()).filter(Boolean);
+function formatExtraRichHtml(
+	rawExtra: string,
+	declaredAbilities: string[],
+	collectedMoves: string[]
+): { html: string; count: number } {
+	const lines = String(rawExtra || '')
+		.split('\n')
+		.map(l => l.trim())
+		.filter(Boolean);
 	if (!lines.length) return { html: '', count: 0 };
 
 	const chunks: string[] = [];
@@ -568,6 +806,7 @@ function formatExtraRichHtml(rawExtra: string, declaredAbilities: string[]): { h
 	const flushLooseMoves = () => {
 		if (!looseMoves.length) return;
 		entryCount += looseMoves.length;
+		collectedMoves.push(...looseMoves);
 		chunks.push(`<b>Moves:</b><br>${chunkMovesSix(looseMoves).join('<br>')}`);
 		looseMoves = [];
 	};
@@ -579,12 +818,15 @@ function formatExtraRichHtml(rawExtra: string, declaredAbilities: string[]): { h
 			const m = line.match(/^(Important|Flavor|Moves|Unique Moves|Learnset)\s*[:\-]\s*(.*)$/i);
 			const label = m ? m[1] : 'Moves';
 			const list = splitAbilityOrMoveList(m ? m[2] : line);
+			if (/^(?:moves|unique moves|learnset)$/i.test(label)) {
+				collectedMoves.push(...list);
+			}
 			entryCount += list.length || 1;
 			chunks.push(`<b>${escIv(label)}:</b>` + (list.length ? `<br>${chunkMovesSix(list).join('<br>')}` : ''));
 			continue;
 		}
 
-		const customItem = line.match(/^([A-Za-z0-9'(). -]{2,45})\s*(?::|—|–|-)\s*(.+)$/);
+		const customItem = line.match(/^([A-Za-z0-9'(). -]{2,45})\s*(?::|â€”|â€“|-)\s*(.+)$/);
 		if (customItem) {
 			flushLooseMoves();
 			entryCount++;
@@ -593,7 +835,7 @@ function formatExtraRichHtml(rawExtra: string, declaredAbilities: string[]): { h
 			while (
 				i + 1 < lines.length &&
 				!/^(?:important|flavor|moves|unique moves|learnset)\s*[:\-]/i.test(lines[i + 1]) &&
-				!/^([A-Za-z0-9'(). -]{2,45})\s*(?::|—|–|-)\s*(.+)$/.test(lines[i + 1]) &&
+				!/^([A-Za-z0-9'(). -]{2,45})\s*(?::|â€”|â€“|-)\s*(.+)$/.test(lines[i + 1]) &&
 				!looksLikeMoveListLine(lines[i + 1]) &&
 				lines[i + 1].split(/\s+/).length >= 4
 			) {
@@ -602,6 +844,20 @@ function formatExtraRichHtml(rawExtra: string, declaredAbilities: string[]): { h
 			}
 			if (!CUSTOM_ITEM_SKIP.has(title.toLowerCase())) {
 				const spec = parseMoveSpec(title, desc, declaredAbilities);
+				if (spec.isMove) {
+					collectedMoves.push(title);
+					const titleKey = cleanKey(title);
+					if (titleKey) {
+						dexCache.moveMap.set(titleKey, resolveMoveName(title));
+						dexCache.moveDataMap.set(titleKey, {
+							type: spec.type,
+							cat: spec.cat,
+							bp: spec.bp,
+							pp: spec.pp,
+							acc: spec.acc,
+						});
+					}
+				}
 				const metaHtml = spec.isMove ? ` ${formatMoveBadgesHtml(spec)}` : '';
 				chunks.push(`<b>${escIv(title)}</b>${metaHtml}: ${escIv(desc)}`);
 				continue;
@@ -620,6 +876,82 @@ function formatExtraRichHtml(rawExtra: string, declaredAbilities: string[]): { h
 
 	flushLooseMoves();
 	return { html: chunks.join('<br><br>'), count: entryCount };
+}
+
+function buildCustomAbilitySpoilersHtml(abilities: string[]): string {
+	const seen = new Set<string>();
+	const spoilers: string[] = [];
+
+	for (const abName of abilities) {
+		const abId = cleanKey(abName);
+		if (!abId || seen.has(abId)) continue;
+		seen.add(abId);
+
+		const isCustom = dexCache.customAbilityIds.has(abId);
+		const desc = dexCache.abilDescMap.get(abId);
+		if (!isCustom && !desc) continue;
+
+		spoilers.push(
+			`<div class="notice"><details>` +
+				`<summary style="cursor:pointer;"><b>${escIv(abName)}</b></summary>` +
+				`<div style="margin-top:4px;line-height:1.45;">${escIv(desc || 'Custom mod ability.')}</div>` +
+				`</details></div>`
+		);
+	}
+
+	return spoilers.join('');
+}
+
+function buildCategorizedMovepoolHtml(monName: string, moves: string[]): string {
+	const allMoveMap = new Map<string, string>();
+	for (const rawMove of moves) {
+		const cleaned = String(rawMove || '')
+			.replace(/\s*\([^)]*\)\s*$/, '')
+			.trim();
+		const id = cleanKey(cleaned);
+		if (!id) continue;
+		const displayName = resolveMoveName(cleaned);
+		if (displayName && !allMoveMap.has(id)) {
+			allMoveMap.set(id, displayName);
+		}
+	}
+
+	const physical: string[] = [];
+	const special: string[] = [];
+	const status: string[] = [];
+
+	const sortedEntries = Array.from(allMoveMap.entries()).sort((a, b) => {
+		const aCustom = dexCache.customMoveIds.has(a[0]) ? 1 : 0;
+		const bCustom = dexCache.customMoveIds.has(b[0]) ? 1 : 0;
+		if (aCustom !== bCustom) return bCustom - aCustom;
+		return a[1].localeCompare(b[1]);
+	});
+
+	for (const [moveId, displayName] of sortedEntries) {
+		const spec = dexCache.moveDataMap.get(moveId);
+		const cat = spec?.cat || 'Status';
+		const isCustom = dexCache.customMoveIds.has(moveId);
+		const formattedMove = isCustom ? `<b>${escIv(displayName)}</b>` : escIv(displayName);
+		if (cat === 'Physical') physical.push(formattedMove);
+		else if (cat === 'Special') special.push(formattedMove);
+		else status.push(formattedMove);
+	}
+
+	const sections: string[] = [];
+	if (physical.length) sections.push(`${iconImgHtml(catSpriteUrl('Physical'), 'Physical')} ${physical.join(', ')}`);
+	if (special.length) sections.push(`${iconImgHtml(catSpriteUrl('Special'), 'Special')} ${special.join(', ')}`);
+	if (status.length) sections.push(`${iconImgHtml(catSpriteUrl('Status'), 'Status')} ${status.join(', ')}`);
+
+	const contentHtml = sections.length
+		? sections.join('<br><br>')
+		: `No movepool entries listed for ${escIv(monName)}.`;
+
+	return (
+		`<div class="notice"><details>` +
+		`<summary style="cursor:pointer;"><b>${escIv(monName)} Movepool (${allMoveMap.size} moves)</b></summary>` +
+		`<div style="margin-top:4px;line-height:1.5;">${contentHtml}</div>` +
+		`</details></div>`
+	);
 }
 
 function buildWeaknessResistanceHtml(types: PokeType[]): string {
@@ -670,7 +1002,7 @@ function normalizePairedLines(rawLines: string[]): string[] {
 	for (let i = 0; i < rawLines.length; i++) {
 		const cur = rawLines[i].trim();
 		const nxt = (rawLines[i + 1] || '').trim();
-		if (/^(?:ability|abilities|type|types|stats?|name|pokemon|pokémon|mon)\s*[:\-]?\s*$/i.test(cur) && nxt) {
+		if (/^(?:ability|abilities|type|types|stats?|name|pokemon|pokÃ©mon|mon)\s*[:\-]?\s*$/i.test(cur) && nxt) {
 			merged.push(`${cur.replace(/[:\-]+$/, '').trim()}: ${nxt}`);
 			i++;
 		} else {
@@ -753,7 +1085,7 @@ function isNewMonOrSpreadStart(line: string, nextLine: string): boolean {
 		const h = line.replace(/:\s*$/, '').trim().toLowerCase();
 		if (!EXTRA_HEADERS.has(h)) return true;
 	}
-	const dash = line.match(/^([A-Za-z0-9'(). -]{2,40})\s*(?:-|\||—|–)\s*(.+)$/);
+	const dash = line.match(/^([A-Za-z0-9'(). -]{2,40})\s*(?:-|\||â€”|â€“)\s*(.+)$/);
 	if (dash) {
 		if (extractTypes(dash[2]).length > 0) return true;
 		if (nextLine && /^types?\s*[:\-]/i.test(nextLine.trim())) return true;
@@ -766,6 +1098,7 @@ function parseSpreadChunk(lines: string[]): SpreadChunk {
 	let formTag = '';
 	let types: PokeType[] = [];
 	let abilities: string[] = [];
+	const moves: string[] = [];
 	let stats: StatsObj | null = null;
 	const extra: string[] = [];
 	const remaining: string[] = [];
@@ -775,9 +1108,12 @@ function parseSpreadChunk(lines: string[]): SpreadChunk {
 		if (!line) continue;
 
 		const st = extractStats(line);
-		if (st && !stats) { stats = st; continue; }
+		if (st && !stats) {
+			stats = st;
+			continue;
+		}
 
-		const natName = line.match(/^(?:this\s+(?:mon|pokemon|pokémon)\s+is|name|pokemon|pokémon|mon)\s*[:\-]?\s*(.+)$/i);
+		const natName = line.match(/^(?:this\s+(?:mon|pokemon|pokÃ©mon)\s+is|name|pokemon|pokÃ©mon|mon)\s*[:\-]?\s*(.+)$/i);
 		if (natName && !name) {
 			const n = natName[1].trim().replace(/[.!]+$/, '');
 			name = n.charAt(0).toUpperCase() + n.slice(1);
@@ -808,14 +1144,20 @@ function parseSpreadChunk(lines: string[]): SpreadChunk {
 		const tyPre = line.match(/^(?:type|types)\s*[:\-]\s*(.+)$/i);
 		if (tyPre && !types.length) {
 			const pt = extractTypes(tyPre[1]);
-			if (pt.length) { types = pt; continue; }
+			if (pt.length) {
+				types = pt;
+				continue;
+			}
 		}
 		if (/\btypes?\s*$/i.test(line) && !types.length) {
 			const pt = extractTypes(line);
-			if (pt.length) { types = pt; continue; }
+			if (pt.length) {
+				types = pt;
+				continue;
+			}
 		}
 
-		const dsh = line.match(/^([A-Za-z0-9'(). -]{2,40})\s*(?:-|\||—|–)\s*(.+)$/);
+		const dsh = line.match(/^([A-Za-z0-9'(). -]{2,40})\s*(?:-|\||â€”|â€“)\s*(.+)$/);
 		if (dsh && !name) {
 			const pt = extractTypes(dsh[2]);
 			if (pt.length) {
@@ -836,15 +1178,25 @@ function parseSpreadChunk(lines: string[]): SpreadChunk {
 		}
 		if (!name) {
 			const col = line.match(/^([A-Za-z0-9'(). -]{2,45})\s*:\s*$/);
-			if (col) { name = col[1].trim(); continue; }
+			if (col) {
+				name = col[1].trim();
+				continue;
+			}
 		}
 		if (!abilities.length && looksLikeAbilityListLine(line)) {
 			abilities = splitAbilityOrMoveList(line, true).map(resolveAbility).filter(Boolean);
 			continue;
 		}
-		if (!name && !/[,\t]/.test(line) && !/^(?:moveset|learnset|important|flavor|stats?|ability|abilities|type|types|hp\b)\b/i.test(line)) {
+		if (
+			!name &&
+			!/[,\t]/.test(line) &&
+			!/^(?:moveset|learnset|important|flavor|stats?|ability|abilities|type|types|hp\b)\b/i.test(line)
+		) {
 			const ck = cleanKey(line);
-			if (dexCache.monMap.has(ck)) { name = dexCache.monMap.get(ck)!; continue; }
+			if (dexCache.monMap.has(ck)) {
+				name = dexCache.monMap.get(ck)!;
+				continue;
+			}
 			if (line.split(/\s+/).length <= 5 && line.length <= 42) {
 				name = line.replace(/[:\-]+$/, '').trim();
 				continue;
@@ -865,197 +1217,191 @@ function parseSpreadChunk(lines: string[]): SpreadChunk {
 		}
 	}
 
-	return { name: name || 'Unknown Mon', formTag, types, stats, abilities, extraText: extra.join('\n') };
+	return { name: name || 'Unknown Mon', formTag, types, stats, abilities, moves, extraText: extra.join('\n') };
 }
 
 function parseSpreads(raw: string): SpreadChunk[] {
 	const clean = unwrapShowdownCodeHtml(raw);
-	const rawLines = clean.split('\n').map(l => l.trim()).filter(Boolean);
+	const rawLines = clean
+		.split('\n')
+		.map(l => l.trim())
+		.filter(Boolean);
 	const lines = expandCompactInlineLines(normalizePairedLines(rawLines));
 	if (!lines.length) return [];
 
 	const chunks: string[][] = [];
 	let cur: string[] = [];
+
 	for (let i = 0; i < lines.length; i++) {
-		if (i > 0 && isNewMonOrSpreadStart(lines[i], lines[i + 1] || '') && cur.length) {
+		const line = lines[i];
+		const nextLine = lines[i + 1] || '';
+		if (cur.length && isNewMonOrSpreadStart(line, nextLine)) {
 			chunks.push(cur);
-			cur = [lines[i]];
+			cur = [line];
 		} else {
-			cur.push(lines[i]);
+			cur.push(line);
 		}
 	}
 	if (cur.length) chunks.push(cur);
 
-	const spreads: SpreadChunk[] = [];
-	for (let c = 0; c < chunks.length; c++) {
-		const p = parseSpreadChunk(chunks[c]);
-		if (c > 0 && !p.stats && !p.types.length && !p.abilities.length && spreads.length) {
-			const prev = spreads[spreads.length - 1].extraText;
-			spreads[spreads.length - 1].extraText = (prev ? prev + '\n' : '') + chunks[c].join('\n');
-		} else {
-			spreads.push(p);
-		}
-	}
-	return spreads;
+	return chunks.map(parseSpreadChunk);
 }
 
-function sableyeStyleCard(f: SpreadChunk): string {
-	const typeImgs = f.types.map(t => iconImgHtml(typeSpriteUrl(t), t)).join('');
+function renderSingleSpreadHtml(sp: SpreadChunk): string {
+	const typeImgs = sp.types.map(t => iconImgHtml(typeSpriteUrl(t), t)).join('');
+	const a0 = sp.abilities[0] ? escIv(sp.abilities[0]) : '';
+	const a1 = sp.abilities[1] ? escIv(sp.abilities[1]) : '';
+	const aH = sp.abilities[2] ? escIv(sp.abilities[2]) : '';
 
-	const a0 = f.abilities[0] ? escIv(f.abilities[0]) : '';
-	const a1 = f.abilities[1] ? escIv(f.abilities[1]) : '';
-	const a2 = f.abilities[2] ? escIv(f.abilities[2]) : '';
-	const abStyle = 'width:auto;min-width:78px;padding-right:6px;white-space:nowrap;line-height:1.25;';
-	const twoAbilHtml = a0 || a1 ? `<span class="col twoabilitycol" style="${abStyle}">${a0}${a1 ? '<br>' + a1 : ''}</span>` : '';
-	const hiddenAbilHtml = a2 ? `<span class="col abilitycol" style="${abStyle}"><em>${a2}</em></span>` : '';
+	const twoAbilStyle =
+		'width: 102px; min-width: 102px; max-width: 102px; overflow: hidden; ' +
+		'text-overflow: ellipsis; white-space: nowrap;';
+	const hiddenAbilStyle =
+		'width: 94px; min-width: 94px; max-width: 94px; overflow: hidden; ' +
+		'text-overflow: ellipsis; white-space: nowrap;';
 
-	const s = f.stats || { hp: 0, atk: 0, def: 0, spa: 0, spd: 0, spe: 0 };
-	const bst = s.hp + s.atk + s.def + s.spa + s.spd + s.spe;
-	const formBadge = f.formTag
-		? ` <span style="font-size:10.5px;padding:0 4px;border-radius:3px;border:1px solid #555;color:inherit;">${escIv(f.formTag)}</span>`
+	const twoAbilHtml = `<span class="col twoabilitycol" style="${twoAbilStyle}">${a0 || '&nbsp;'}${a1 ? `<br>${a1}` : ''}</span>`;
+	const hiddenAbilHtml = `<span class="col abilitycol" style="${hiddenAbilStyle}">${aH ? `<em>${aH}</em>` : '&nbsp;'}</span>`;
+
+	const s = sp.stats;
+	const bst = s ? s.hp + s.atk + s.def + s.spa + s.spd + s.spe : 0;
+
+	const statRowHtml = s
+		? `<span class="col statcol"><em>HP</em><br>${s.hp}</span> ` +
+			`<span class="col statcol"><em>Atk</em><br>${s.atk}</span> ` +
+			`<span class="col statcol"><em>Def</em><br>${s.def}</span> ` +
+			`<span class="col statcol"><em>SpA</em><br>${s.spa}</span> ` +
+			`<span class="col statcol"><em>SpD</em><br>${s.spd}</span> ` +
+			`<span class="col statcol"><em>Spe</em><br>${s.spe}</span> ` +
+			`<span class="col bstcol"><em>BST<br>${bst}</em></span> `
 		: '';
 
-	const nameStyle = 'width:auto;min-width:100px;padding-right:4px;white-space:nowrap;color:inherit;text-decoration:none;';
-	const statRowHtml =
-		`<span class="col statcol"><em>HP</em><br>${s.hp}</span> ` +
-		`<span class="col statcol"><em>Atk</em><br>${s.atk}</span> ` +
-		`<span class="col statcol"><em>Def</em><br>${s.def}</span> ` +
-		`<span class="col statcol"><em>SpA</em><br>${s.spa}</span> ` +
-		`<span class="col statcol"><em>SpD</em><br>${s.spd}</span> ` +
-		`<span class="col statcol"><em>Spe</em><br>${s.spe}</span> ` +
-		`<span class="col bstcol"><em>BST<br>${bst}</em></span>`;
+	const badgeLabel = sp.formTag ? escIv(sp.formTag) : 'Spread';
+	const numColStyle =
+		'width: 90px; min-width: 90px; max-width: 90px; font-size: 9px; ' +
+		'overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left;';
+	const nameColStyle =
+		'width: 132px; min-width: 132px; max-width: 132px; ' +
+		'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;';
+	const typeColStyle = 'width: 72px; min-width: 72px; max-width: 72px; white-space: nowrap;';
+	const abilGroupStyle = 'float: left; min-height: 26px; width: 196px; min-width: 196px; max-width: 196px;';
+	const piconStyle =
+		'background: transparent url(&quot;https://play.pokemonshowdown.com/sprites/pokemonicons-sheet.png?v16&quot;) ' +
+		'no-repeat scroll -0px -0px';
+
+	const collectedMoves: string[] = [...sp.moves];
+	const extraRich = formatExtraRichHtml(sp.extraText, sp.abilities, collectedMoves);
+	const customAbilitySpoilers = buildCustomAbilitySpoilersHtml(sp.abilities);
+	const movepoolSection = buildCategorizedMovepoolHtml(sp.name, collectedMoves);
+	const weaknessSection = buildWeaknessResistanceHtml(sp.types);
+
+	const extraDetails = extraRich.html
+		? `<div class="notice"><details>` +
+			`<summary style="cursor:pointer;"><b>${escIv(sp.name)} Details (${extraRich.count})</b></summary>` +
+			`<div style="margin-top:4px;line-height:1.45;">${extraRich.html}</div>` +
+			`</details></div>`
+		: '';
+
+	const weaknessNotice = weaknessSection ? `<div class="notice">${weaknessSection}</div>` : '';
 
 	return (
-		`<ul class="utilichart" style="margin:0;">` +
-		`<li class="result" style="display:flex;flex-wrap:wrap;align-items:center;gap:5px;padding:2px 0;">` +
-		`<span class="col pokemonnamecol" style="${nameStyle}"><span style="font-weight:600;">${escIv(f.name)}</span>${formBadge}</span>` +
-		`<span class="col typecol" style="width:auto;min-width:60px;padding-right:4px;white-space:nowrap;">${typeImgs}</span>` +
-		`<span style="display:inline-flex;align-items:center;min-height:24px;">${twoAbilHtml}${hiddenAbilHtml}</span>` +
-		`<span style="display:inline-flex;align-items:center;min-height:24px;">${statRowHtml}</span>` +
-		`</li>` +
-		`<li style="clear: both"></li>` +
-		`</ul>`
+		`<div class="message"><ul class="utilichart"><li class="result">` +
+		`<span class="col numcol" style="${numColStyle}">${badgeLabel}</span> ` +
+		`<span class="col iconcol"><span class="picon" style="${piconStyle}"></span></span> ` +
+		`<span class="col pokemonnamecol" style="${nameColStyle}">${escIv(sp.name)}</span> ` +
+		`<span class="col typecol" style="${typeColStyle}">${typeImgs}</span> ` +
+		`<span style="${abilGroupStyle}">${twoAbilHtml}${hiddenAbilHtml}</span>` +
+		`<span style="float: left; min-height: 26px">${statRowHtml}</span>` +
+		`</li><li style="clear: both"></li></ul></div>` +
+		`${extraDetails}${weaknessNotice}${customAbilitySpoilers}${movepoolSection}`
 	);
 }
 
-function buildSpreadsHtml(spreads: SpreadChunk[]): string {
-	if (!spreads.length) return sableyeStyleCard(parseSpreadChunk([]));
-	const detailStyle = 'font-size:11.5px;line-height:1.35;margin-top:3px;padding-left:6px;border-left:2px solid #666;';
-
-	return spreads
-		.map((sp, idx) => {
-			const card = sableyeStyleCard(sp);
-			const extra = formatExtraRichHtml(sp.extraText, sp.abilities);
-			const learnsetBlock = extra.html
-				? `<details style="margin-top:3px;"><summary style="cursor:pointer;font-size:11.5px;"><b>Details &amp; Learnset (${extra.count})</b></summary><div style="${detailStyle}">${extra.html}</div></details>`
-				: '';
-			const weaknessBlock = buildWeaknessResistanceHtml(sp.types);
-			const sep = idx > 0 ? '<div style="margin-top:8px;padding-top:6px;border-top:1px solid #555;">' : '<div>';
-			return `${sep}${card}${learnsetBlock}${weaknessBlock}</div>`;
-		})
-		.join('');
-}
-
-function dispatchRawPayload(ctx: DirectMessageContext, payload: NoTranslate): void {
-	if (typeof ctx.client?.send === 'function') {
-		ctx.client.send(payload);
-	} else if (typeof ctx.message?.parent?.send === 'function') {
-		ctx.message.parent.send(payload);
-	} else if (typeof ctx.message?.send === 'function') {
-		ctx.message.send(payload);
-	} else if (typeof ctx.send === 'function') {
-		ctx.send(payload);
-	} else {
-		ctx.message?.reply?.(payload);
-	}
-}
-
-async function broadcastSpreadBody(
-	ctx: DirectMessageContext,
-	rawBody: string,
-	fallbackRoom: string
-): Promise<void> {
-	const unwrapped = unwrapShowdownCodeHtml(rawBody);
-	const match = unwrapped.match(/^(?:([a-z0-9-]+)\s*\|\s*)?([\s\S]+)$/i);
-	const targetRoom = match?.[1] ? match[1].toLowerCase() : fallbackRoom;
-	const body = (match?.[2] ?? '').trim();
-
-	if (!body) {
-		throw new ChatError('Usage: !code [roomid |] <multiline Pokemon spread text>' as ToTranslate);
-	}
-
+async function buildSpreadsHtml(raw: string): Promise<string> {
 	await ensureDex();
-	const spreads = parseSpreads(body);
-	const htmlOut = buildSpreadsHtml(spreads);
-	const payload = `${targetRoom}|/addhtmlbox ${htmlOut}` as NoTranslate;
-	dispatchRawPayload(ctx, payload);
+	const spreads = parseSpreads(raw);
+	if (!spreads.length) {
+		throw new ChatError('Could not find any PokÃ©mon spread data to share.' as ToTranslate);
+	}
+	return spreads.map(renderSingleSpreadHtml).join('');
 }
 
-async function flushPendingBuffer(bufferKey: string): Promise<void> {
-	const entry = pendingBuffers.get(bufferKey);
-	if (!entry) return;
-	pendingBuffers.delete(bufferKey);
-	const combined = entry.lines.join('\n').trim();
+function resolveTargetRoom(ctx: DirectMessageContext, fallbackRoom = DEFAULT_ROOM): string {
+	const rawTarget = ctx.message?.target?.id;
+	if (typeof rawTarget === 'string' && rawTarget.trim()) {
+		return rawTarget.trim().replace(/^[>/]+/, '');
+	}
+	return fallbackRoom;
+}
+
+function sendRawCommand(ctx: DirectMessageContext, rawCmd: string): void {
+	const msg = ctx.message;
+	const client = ctx.client;
+	if (client && 'connection' in client && client.connection === undefined) return;
+	const senders = [client?.send, msg?.parent?.send, msg?.send, ctx.send];
+	for (const fn of senders) {
+		if (typeof fn === 'function') {
+			fn(rawCmd as NoTranslate);
+			return;
+		}
+	}
+}
+
+async function flushBufferedCode(userId: string): Promise<void> {
+	const pending = pendingBuffers.get(userId);
+	if (!pending) return;
+	pendingBuffers.delete(userId);
+	clearTimeout(pending.timer);
+
+	const combined = pending.lines.join('\n').trim();
+	if (!combined) return;
+
 	try {
-		await broadcastSpreadBody(entry.ctx, combined, entry.fallbackRoom);
+		const html = await buildSpreadsHtml(combined);
+		const room = resolveTargetRoom(pending.ctx, pending.fallbackRoom);
+		sendRawCommand(pending.ctx, `${room}|/addhtmlbox ${html}`);
 	} catch (err) {
 		const errText = err instanceof Error ? err.message : String(err);
-		entry.ctx.message?.reply?.(errText as NoTranslate);
+		pending.ctx.message?.reply?.(errText as NoTranslate);
 	}
-}
-
-export function hasPendingCodeBuffer(authorId: string): boolean {
-	return pendingBuffers.has(cleanKey(authorId));
-}
-
-function isShowdownCodeHtmlPacket(raw: string): boolean {
-	const t = raw.trim();
-	return /^\/raw\s*<div\b/i.test(t) && /<details\b[^>]*class="[^"]*\bcode\b/i.test(t);
 }
 
 export async function tryHandleDirectCodeMessage(ctx: DirectMessageContext): Promise<boolean> {
 	const msg = ctx.message;
-	const rawText = msg?.content || msg?.raw || '';
-	if (!rawText) return false;
+	if (!msg?.content) return false;
 
-	const authorId = cleanKey(msg?.author?.userid || msg?.author?.id || '');
-	if (!ALLOWED_USERS.has(authorId)) return false;
+	const authorId = cleanKey(msg.author?.userid || msg.author?.id || '');
+	if (!authorId || !ALLOWED_USERS.has(authorId)) return false;
 
-	const fallbackRoom = msg?.type === 'chat' && msg?.target?.id ? msg.target.id : DEFAULT_ROOM;
+	const rawContent = String(msg.content).replace(/\r\n?/g, '\n');
+	const codeMatch = rawContent.match(/^\s*!code(?:\s+([\s\S]*))?$/i);
 
-	// Case 1: Showdown server already wrapped "!code ..." into "/raw <div class="infobox"><details class="readmore code">..."
-	if (isShowdownCodeHtmlPacket(rawText)) {
-		try {
-			await broadcastSpreadBody(ctx, rawText, fallbackRoom);
-		} catch (err) {
-			const errText = err instanceof Error ? err.message : String(err);
-			msg?.reply?.(errText as NoTranslate);
-		}
-		return true;
-	}
-
-	// Case 2: Raw "!code" / "!codeHTML" lines sent without server HTML wrapping
-	const normalized = rawText.replace(/\r\n?/g, '\n').trim();
-	const directMatch = normalized.match(/^!code(?:html)?(?:\s+([\s\S]+))?$/i);
-
-	if (directMatch) {
+	if (codeMatch) {
+		const firstLineArg = (codeMatch[1] || '').trim();
 		const existing = pendingBuffers.get(authorId);
 		if (existing) clearTimeout(existing.timer);
-		const firstPart = (directMatch[1] || '').trim();
-		const lines = firstPart ? [firstPart] : [];
-		const timer = setTimeout(() => {
-			void flushPendingBuffer(authorId);
-		}, MULTILINE_BUFFER_MS);
-		pendingBuffers.set(authorId, { ctx, fallbackRoom, lines, timer });
+
+		const lines = existing ? [...existing.lines] : [];
+		if (firstLineArg) lines.push(firstLineArg);
+
+		const entry: PendingCodeBuffer = {
+			ctx,
+			fallbackRoom: resolveTargetRoom(ctx, DEFAULT_ROOM),
+			lines,
+			timer: setTimeout(() => {
+				void flushBufferedCode(authorId);
+			}, MULTILINE_BUFFER_MS),
+		};
+		pendingBuffers.set(authorId, entry);
 		return true;
 	}
 
-	const active = pendingBuffers.get(authorId);
-	if (active) {
-		clearTimeout(active.timer);
-		if (normalized) active.lines.push(normalized);
-		active.timer = setTimeout(() => {
-			void flushPendingBuffer(authorId);
+	const existing = pendingBuffers.get(authorId);
+	if (existing) {
+		existing.lines.push(rawContent.trim());
+		clearTimeout(existing.timer);
+		existing.timer = setTimeout(() => {
+			void flushBufferedCode(authorId);
 		}, MULTILINE_BUFFER_MS);
 		return true;
 	}
@@ -1065,23 +1411,21 @@ export async function tryHandleDirectCodeMessage(ctx: DirectMessageContext): Pro
 
 export const command: PSCommand = {
 	name: 'codeshare',
-	help: 'Parses a Pokémon spread and posts a Showdown utilichart HTML card to a room.',
-	syntax: 'CMD [roomid |] <spread text>',
+	help: 'Formats PokÃ©mon spreads into Showdown HTML cards with categorized Physical/Special/Status movepools.',
+	syntax: 'CMD <spread text>',
 	flags: { allowPMs: true },
-	aliases: ['cs'],
+	aliases: ['code', 'cs'],
 	perms: 'regular',
 	categories: ['utility'],
-	async run(ctx) {
-		const { message, originalCommand: [originalCommand], arg, $T, checkPermissions } = ctx;
-		if (!ALLOWED_USERS.has(cleanKey(message.author.userid || message.author.id))) {
-			throw new ChatError($T('ACCESS_DENIED'));
+	async run({ arg, message, broadcastHTML }) {
+		const text = (arg || '').trim();
+		if (!text) {
+			throw new ChatError('Usage: -codeshare <spread text>' as ToTranslate);
 		}
-		if (originalCommand === 'cs' && !checkPermissions('admin')) {
-			throw new ChatError($T('ACCESS_DENIED'));
+		const html = await buildSpreadsHtml(text);
+		if (message.type === 'pm') {
+			return message.replyHTML(html);
 		}
-
-		const sourceText = (message.content || arg || '').replace(/^[^\s]+\s*/, '').trim();
-		const fallbackRoom = message.type === 'chat' ? message.target.id : DEFAULT_ROOM;
-		await broadcastSpreadBody(ctx as unknown as DirectMessageContext, sourceText || (arg || '').trim(), fallbackRoom);
+		return broadcastHTML(html, { perm: 'voice' });
 	},
 };
