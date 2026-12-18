@@ -130,7 +130,6 @@ const CAT_MAP: Record<string, string> = {
 };
 
 const LOWER_WORDS = new Set(['of', 'the', 'and', 'in', 'on', 'to', 'a', 'an', 'for', 'with', 'by']);
-const LONG_DESC_THRESHOLD = 95;
 
 const hedgeCache = {
 	loaded: false,
@@ -147,6 +146,13 @@ const hedgeCache = {
 
 const toId = (s: unknown): string => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
 
+function cleanMonDisplayName(raw: string): string {
+	return String(raw || '')
+		.replace(/\s*\([^)]*\)/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+}
+
 const escHtml = (s: unknown): string =>
 	String(s || '')
 		.replace(/&/g, '&amp;')
@@ -157,18 +163,17 @@ const escHtml = (s: unknown): string =>
 
 function formatDescHtml(desc: string, baseClass: string): string {
 	const text = String(desc || '');
-	if (text.length <= LONG_DESC_THRESHOLD) {
-		return `<span class="col ${baseClass}">${escHtml(text)}</span>`;
-	}
-	const splitIdx = text.lastIndexOf(' ', LONG_DESC_THRESHOLD);
-	const cut = splitIdx > 25 ? splitIdx : LONG_DESC_THRESHOLD;
-	const firstLine = text.slice(0, cut).trim();
-	const restLine = text.slice(cut).trim();
-	const overflowStyle = 'display:block;width:100%;white-space:normal;overflow-wrap:break-word;margin-top:2px;';
-	return (
-		`<span class="col ${baseClass}">${escHtml(firstLine)}</span>` +
-		`<span class="col ${baseClass}" style="${overflowStyle}">${escHtml(restLine)}</span>`
-	);
+	const fontOverride =
+		text.length > 135
+			? ' font-size: 6.5pt;'
+			: text.length > 85
+				? ' font-size: 7.5pt;'
+				: '';
+	const descStyle =
+		'float: left; width: auto; min-width: 0; max-width: 100%; ' +
+		'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' +
+		fontOverride;
+	return `<span class="col ${baseClass}" style="${descStyle}">${escHtml(text)}</span>`;
 }
 
 function extractSpreadsheetId(urlOrId: string): string {
@@ -426,7 +431,8 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 
 			for (const row of fullIndexRows) {
 				const rawName = row.pokmon || row.pokemon || '';
-				const id = toId(rawName);
+				const cleanName = cleanMonDisplayName(rawName);
+				const id = toId(cleanName);
 				if (!id) continue;
 
 				const types: PokeType[] = [];
@@ -443,9 +449,13 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 				const spe = Number(row.speed || row.spe) || 0;
 				const bst = Number(row.bst) || hp + atk + def + spa + spd + spe;
 
+				const cleanedRow: Record<string, string> = { ...row };
+				if (cleanedRow.pokmon) cleanedRow.pokmon = cleanName;
+				if (cleanedRow.pokemon) cleanedRow.pokemon = cleanName;
+
 				const mon: HedgeMon = {
 					id,
-					name: rawName.trim(),
+					name: cleanName,
 					types,
 					ability1: (row.ability1 || '').trim(),
 					ability2: (row.ability2 || '').trim(),
@@ -459,7 +469,7 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					size: (row.size || '').trim(),
 					colour: (row.colour || row.color || '').trim(),
 					firstAppearance: (row.firstappearance || '').trim(),
-					rawRow: row,
+					rawRow: cleanedRow,
 				};
 				hedgeCache.mons.set(id, mon);
 			}
@@ -503,7 +513,7 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 					otherProperties: (row.otherproperties || '').trim(),
 					sheerForce: parseBoolYes(row.boostedbysheerforce || ''),
 					distribution: (row.distribution || '').trim(),
-					desc: (row.description || 'No description available.').trim(),
+					desc: (row.effect || 'No effect listed.').trim(),
 					isCustom: true,
 					rawRow: row,
 				};
@@ -512,7 +522,7 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 
 				if (mv.distribution) {
 					for (const distMon of splitMoveList(mv.distribution)) {
-						const mon = hedgeCache.mons.get(toId(distMon));
+						const mon = hedgeCache.mons.get(toId(cleanMonDisplayName(distMon)));
 						if (mon && !mon.fullMovepool.some(m => toId(m) === id)) {
 							mon.fullMovepool.push(mv.name);
 						}
@@ -560,7 +570,92 @@ async function ensureHedgemonsData(forceReload = false): Promise<void> {
 	return hedgeCache.loading;
 }
 
-function renderHedgeMonHtml(mon: HedgeMon): string {
+function buildCustomAbilitySpoilersHtml(mon: HedgeMon): string {
+	const seenAbilIds = new Set<string>();
+	const spoilers: string[] = [];
+
+	for (const rawAbil of [mon.ability1, mon.ability2, mon.hiddenAbility]) {
+		const abId = toId(rawAbil);
+		if (!abId || seenAbilIds.has(abId)) continue;
+		seenAbilIds.add(abId);
+
+		const customAb = hedgeCache.customAbilities.get(abId);
+		if (!customAb) continue;
+
+		spoilers.push(
+			`<div class="notice"><details>` +
+			`<summary style="cursor:pointer;"><b>${escHtml(customAb.name)}</b></summary>` +
+			`<div style="margin-top:4px;line-height:1.45;">${escHtml(customAb.desc)}</div>` +
+			`</details></div>`
+		);
+	}
+
+	return spoilers.join('');
+}
+
+function formatMovepoolEntryHtml(moveId: string, fallbackName: string): string {
+	const moveObj = hedgeCache.allMoves.get(moveId);
+	const displayName = escHtml(formatProperName(moveObj?.name || fallbackName));
+	const isCustom = Boolean(moveObj?.isCustom || hedgeCache.customMoves.has(moveId));
+	return isCustom ? `<b>${displayName}</b>` : displayName;
+}
+
+function buildCategorizedMovepoolHtml(mon: HedgeMon): string {
+	const allMoveMap = new Map<string, string>();
+	for (const m of [...mon.competitiveMoves, ...mon.fullMovepool]) {
+		const id = toId(m);
+		if (!id) continue;
+		const moveObj = hedgeCache.allMoves.get(id);
+		allMoveMap.set(id, formatProperName(moveObj?.name || m));
+	}
+
+	const isCustomMove = (moveId: string) =>
+		Boolean(hedgeCache.allMoves.get(moveId)?.isCustom || hedgeCache.customMoves.has(moveId));
+
+	const physical: string[] = [];
+	const special: string[] = [];
+	const status: string[] = [];
+
+	const sortedEntries = Array.from(allMoveMap.entries()).sort((a, b) => {
+		const aCustom = isCustomMove(a[0]) ? 1 : 0;
+		const bCustom = isCustomMove(b[0]) ? 1 : 0;
+		if (aCustom !== bCustom) return bCustom - aCustom;
+		return a[1].localeCompare(b[1]);
+	});
+
+	for (const [moveId, fallbackName] of sortedEntries) {
+		const moveObj = hedgeCache.allMoves.get(moveId);
+		const cat = moveObj?.category || 'Status';
+		const formattedMove = formatMovepoolEntryHtml(moveId, fallbackName);
+		if (cat === 'Physical') physical.push(formattedMove);
+		else if (cat === 'Special') special.push(formattedMove);
+		else status.push(formattedMove);
+	}
+
+	const sections: string[] = [];
+	if (physical.length) {
+		sections.push(`${catIconHtml('Physical', 'https://')} ${physical.join(', ')}`);
+	}
+	if (special.length) {
+		sections.push(`${catIconHtml('Special', 'https://')} ${special.join(', ')}`);
+	}
+	if (status.length) {
+		sections.push(`${catIconHtml('Status', 'https://')} ${status.join(', ')}`);
+	}
+
+	const contentHtml = sections.length
+		? sections.join('<br><br>')
+		: `No movepool entries listed for ${escHtml(mon.name)}.`;
+
+	return (
+		`<div class="notice"><details>` +
+		`<summary style="cursor:pointer;"><b>${escHtml(mon.name)} Movepool (${allMoveMap.size} moves)</b></summary>` +
+		`<div style="margin-top:4px;line-height:1.5;">${contentHtml}</div>` +
+		`</details></div>`
+	);
+}
+
+function renderHedgeMonHtml(mon: HedgeMon, includeMovepool = false): string {
 	const typeImgs = mon.types.map(t => typeIconHtml(t, 'https://')).join('');
 
 	const a0 = mon.ability1 ? escHtml(mon.ability1) : '';
@@ -610,6 +705,8 @@ function renderHedgeMonHtml(mon: HedgeMon): string {
 	const metaLine = metaBits.length
 		? `<div class="notice"><font size="1">${metaBits.join('&nbsp;|&#8287;&#8202;')}</font></div>`
 		: '';
+	const customAbilitySpoilers = includeMovepool ? buildCustomAbilitySpoilersHtml(mon) : '';
+	const movepoolSection = includeMovepool ? buildCategorizedMovepoolHtml(mon) : '';
 
 	return (
 		`<div class="message"><ul class="utilichart"><li class="result">` +
@@ -619,7 +716,7 @@ function renderHedgeMonHtml(mon: HedgeMon): string {
 		`<span class="col typecol" style="${typeColStyle}">${typeImgs}</span> ` +
 		`<span style="${abilGroupStyle}">${twoAbilHtml}${hiddenAbilHtml}</span>` +
 		`<span style="float: left; min-height: 26px">${statRowHtml}</span>` +
-		`</li><li style="clear: both"></li></ul></div>${metaLine}`
+		`</li><li style="clear: both"></li></ul></div>${metaLine}${customAbilitySpoilers}${movepoolSection}`
 	);
 }
 
@@ -743,7 +840,7 @@ function lookupRawColumn(rawRow: Record<string, string>, colName: string): strin
 }
 
 async function resolveHdtHtml(rawInput: string): Promise<string> {
-	const query = rawInput.split(',')[0]?.trim() || '';
+	const query = cleanMonDisplayName(rawInput.split(',')[0] || '');
 	const queryId = toId(query);
 	if (!queryId) {
 		throw new ChatError('Usage: -hdt <pokemon/ability/move/item/status>' as ToTranslate);
@@ -752,7 +849,7 @@ async function resolveHdtHtml(rawInput: string): Promise<string> {
 	await ensureHedgemonsData();
 
 	const mon = hedgeCache.mons.get(queryId);
-	if (mon) return renderHedgeMonHtml(mon);
+	if (mon) return renderHedgeMonHtml(mon, true);
 
 	const move = hedgeCache.customMoves.get(queryId) || hedgeCache.allMoves.get(queryId);
 	if (move) return renderHedgeMoveHtml(move);
@@ -770,7 +867,7 @@ async function resolveHdtHtml(rawInput: string): Promise<string> {
 }
 
 async function resolveHMovepoolHtml(rawInput: string): Promise<string> {
-	const query = rawInput.split(',')[0]?.trim() || '';
+	const query = cleanMonDisplayName(rawInput.split(',')[0] || '');
 	const monId = toId(query);
 	if (!monId) {
 		throw new ChatError('Usage: -hmovepool <pokemon>' as ToTranslate);
@@ -782,61 +879,7 @@ async function resolveHMovepoolHtml(rawInput: string): Promise<string> {
 		throw new ChatError(`Hedgemons Pokémon "${query}" not found.` as ToTranslate);
 	}
 
-	const compIds = new Set(mon.competitiveMoves.map(toId).filter(Boolean));
-	const allMoveMap = new Map<string, string>();
-	for (const m of [...mon.competitiveMoves, ...mon.fullMovepool]) {
-		const id = toId(m);
-		if (!id) continue;
-		const moveObj = hedgeCache.allMoves.get(id);
-		allMoveMap.set(id, formatProperName(moveObj?.name || m));
-	}
-
-	const viable: string[] = [];
-	const lessViable: string[] = [];
-	const monTypes = new Set<PokeType>(mon.types);
-	const isPhysicalBias = mon.stats.atk >= mon.stats.spa;
-
-	for (const [moveId, displayName] of Array.from(allMoveMap.entries()).sort((a, b) => a[1].localeCompare(b[1]))) {
-		const moveObj = hedgeCache.allMoves.get(moveId);
-		const isComp = compIds.has(moveId);
-
-		if (moveObj && moveObj.category !== 'Status') {
-			const hasStab = monTypes.has(moveObj.type);
-			const bp = moveObj.basePower || 0;
-			const fitsStat =
-				(moveObj.category === 'Physical' && isPhysicalBias) ||
-				(moveObj.category === 'Special' && !isPhysicalBias);
-
-			if ((hasStab && (bp >= 60 || isComp)) || isComp || bp >= 75 || (fitsStat && bp >= 50)) {
-				viable.push(displayName);
-			} else {
-				lessViable.push(displayName);
-			}
-		} else if (isComp) {
-			viable.push(displayName);
-		} else {
-			lessViable.push(displayName);
-		}
-	}
-
-	const sections: string[] = [];
-	if (viable.length) {
-		sections.push(`<div><b>Viable:</b> ${escHtml(viable.join(', '))}</div>`);
-	}
-	if (lessViable.length) {
-		sections.push(`<div style="margin-top:4px;"><b>Less Viable:</b> ${escHtml(lessViable.join(', '))}</div>`);
-	}
-
-	const contentHtml = sections.length
-		? sections.join('')
-		: `<div>No movepool entries listed for ${escHtml(mon.name)}.</div>`;
-
-	return (
-		`<div class="notice"><details>` +
-		`<summary style="cursor:pointer;"><b>${escHtml(mon.name)} Movepool (${allMoveMap.size} moves)</b></summary>` +
-		`<div style="margin-top:4px;line-height:1.45;">${contentHtml}</div>` +
-		`</details></div>`
-	);
+	return buildCategorizedMovepoolHtml(mon);
 }
 
 async function resolveHMoveSearchHtml(rawInput: string): Promise<string> {
@@ -1014,7 +1057,7 @@ async function resolveHDexSearchHtml(rawInput: string): Promise<string> {
 		throw new ChatError(`No Hedgemons Pokémon found matching "${query}".` as ToTranslate);
 	}
 
-	return wrapSearchResultsHtml(`Hedgemons Dex Search: ${query}`, ordered.map(renderHedgeMonHtml));
+	return wrapSearchResultsHtml(`Hedgemons Dex Search: ${query}`, ordered.map(mon => renderHedgeMonHtml(mon, false)));
 }
 
 async function resolveHLearnHtml(rawInput: string): Promise<string> {
@@ -1023,13 +1066,14 @@ async function resolveHLearnHtml(rawInput: string): Promise<string> {
 		throw new ChatError('Usage: -hlearn <pokemonname>, <movename>' as ToTranslate);
 	}
 
-	const monId = toId(parts[0]);
+	const cleanMonQuery = cleanMonDisplayName(parts[0]);
+	const monId = toId(cleanMonQuery);
 	const moveId = toId(parts[1]);
 	await ensureHedgemonsData();
 
 	const mon = hedgeCache.mons.get(monId);
 	if (!mon) {
-		throw new ChatError(`Hedgemons Pokémon "${parts[0]}" not found.` as ToTranslate);
+		throw new ChatError(`Hedgemons Pokémon "${cleanMonQuery}" not found.` as ToTranslate);
 	}
 
 	const moveObj = hedgeCache.allMoves.get(moveId);
@@ -1038,7 +1082,7 @@ async function resolveHLearnHtml(rawInput: string): Promise<string> {
 	const inComp = mon.competitiveMoves.some(m => toId(m) === moveId);
 	const inFull = mon.fullMovepool.some(m => toId(m) === moveId);
 	const inDist = moveObj?.distribution
-		? splitMoveList(moveObj.distribution).some(m => toId(m) === monId)
+		? splitMoveList(moveObj.distribution).some(m => toId(cleanMonDisplayName(m)) === monId)
 		: false;
 
 	const canLearn = inComp || inFull || inDist;
