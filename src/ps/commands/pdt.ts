@@ -74,6 +74,8 @@ interface ModBucket {
 	moves: Map<string, MoveData>;
 	abilities: Map<string, AbilityData>;
 	items: Map<string, ItemData>;
+	customMoveIds: Set<string>;
+	customAbilityIds: Set<string>;
 	spritesFront: Set<string>;
 	learnsets: Map<string, Set<string>>;
 }
@@ -204,7 +206,6 @@ const TARGET_NAMES: Record<string, string> = {
 };
 
 const LOWER_WORDS = new Set(['of', 'the', 'and', 'in', 'on', 'to', 'a', 'an', 'for', 'with', 'by']);
-const LONG_DESC_THRESHOLD = 95;
 
 const pdtCache = {
 	loaded: false,
@@ -220,6 +221,8 @@ function createEmptyBucket(): ModBucket {
 		moves: new Map<string, MoveData>(),
 		abilities: new Map<string, AbilityData>(),
 		items: new Map<string, ItemData>(),
+		customMoveIds: new Set<string>(),
+		customAbilityIds: new Set<string>(),
 		spritesFront: new Set<string>(),
 		learnsets: new Map<string, Set<string>>(),
 	};
@@ -240,18 +243,17 @@ const ICON_HEIGHT = 14;
 
 function formatDescHtml(desc: string, baseClass: string): string {
 	const text = String(desc || '');
-	if (text.length <= LONG_DESC_THRESHOLD) {
-		return `<span class="col ${baseClass}">${escHtml(text)}</span>`;
-	}
-	const splitIdx = text.lastIndexOf(' ', LONG_DESC_THRESHOLD);
-	const cut = splitIdx > 25 ? splitIdx : LONG_DESC_THRESHOLD;
-	const firstLine = text.slice(0, cut).trim();
-	const restLine = text.slice(cut).trim();
-	const overflowStyle = 'display:block;width:100%;white-space:normal;overflow-wrap:break-word;margin-top:2px;';
-	return (
-		`<span class="col ${baseClass}">${escHtml(firstLine)}</span>` +
-		`<span class="col ${baseClass}" style="${overflowStyle}">${escHtml(restLine)}</span>`
-	);
+	const fontOverride =
+		text.length > 135
+			? ' font-size: 6.5pt;'
+			: text.length > 85
+				? ' font-size: 7.5pt;'
+				: '';
+	const descStyle =
+		'float: left; width: auto; min-width: 0; max-width: 100%; ' +
+		'overflow: hidden; text-overflow: ellipsis; white-space: nowrap;' +
+		fontOverride;
+	return `<span class="col ${baseClass}" style="${descStyle}">${escHtml(text)}</span>`;
 }
 
 function formatProperName(raw: string): string {
@@ -557,7 +559,11 @@ function ingestMons(
 	}
 }
 
-function ingestMoves(record: Record<string, RawDexRecord> | undefined, bucket: ModBucket): void {
+function ingestMoves(
+	record: Record<string, RawDexRecord> | undefined,
+	bucket: ModBucket,
+	markCustom = false
+): void {
 	if (!record || typeof record !== 'object') return;
 	for (const [key, val] of Object.entries(record)) {
 		if (!val || typeof val !== 'object') continue;
@@ -595,10 +601,18 @@ function ingestMoves(record: Record<string, RawDexRecord> | undefined, bucket: M
 		bucket.moves.set(id, move);
 		const nameId = toId(name);
 		if (nameId && !bucket.moves.has(nameId)) bucket.moves.set(nameId, move);
+		if (markCustom) {
+			bucket.customMoveIds.add(id);
+			if (nameId) bucket.customMoveIds.add(nameId);
+		}
 	}
 }
 
-function ingestAbilities(record: Record<string, RawDexRecord> | undefined, bucket: ModBucket): void {
+function ingestAbilities(
+	record: Record<string, RawDexRecord> | undefined,
+	bucket: ModBucket,
+	markCustom = false
+): void {
 	if (!record || typeof record !== 'object') return;
 	for (const [key, val] of Object.entries(record)) {
 		if (!val || typeof val !== 'object') continue;
@@ -610,6 +624,10 @@ function ingestAbilities(record: Record<string, RawDexRecord> | undefined, bucke
 		bucket.abilities.set(id, ability);
 		const nameId = toId(name);
 		if (nameId && !bucket.abilities.has(nameId)) bucket.abilities.set(nameId, ability);
+		if (markCustom) {
+			bucket.customAbilityIds.add(id);
+			if (nameId) bucket.customAbilityIds.add(nameId);
+		}
 	}
 }
 
@@ -654,7 +672,7 @@ async function ensurePdtDex(): Promise<void> {
 			pdtCache.modAliases.clear();
 
 			if (pokedex) ingestMons(pokedex, pdtCache.base);
-			if (moves) ingestMoves(moves, pdtCache.base);
+			if (moves) ingestMoves(moves, pdtCache.base, false);
 
 			if (dexMin && typeof dexMin === 'object') {
 				ingestSpritesFront(dexMin.spritesFront, pdtCache.base);
@@ -663,9 +681,9 @@ async function ensurePdtDex(): Promise<void> {
 				ingestMons(dexMin.sdMons, pdtCache.base);
 				ingestMons(dexMin.mons, pdtCache.base);
 				ingestMons(dexMin.pokedex, pdtCache.base);
-				ingestMoves(dexMin.dmMoves, pdtCache.base);
-				ingestMoves(dexMin.moves, pdtCache.base);
-				ingestAbilities(dexMin.abilities, pdtCache.base);
+				ingestMoves(dexMin.dmMoves, pdtCache.base, false);
+				ingestMoves(dexMin.moves, pdtCache.base, false);
+				ingestAbilities(dexMin.abilities, pdtCache.base, false);
 				ingestItems(dexMin.items, pdtCache.base);
 
 				if (dexMin.mods && typeof dexMin.mods === 'object') {
@@ -684,9 +702,9 @@ async function ensurePdtDex(): Promise<void> {
 						ingestMons(modObj.sdMons, bucket, modFolder);
 						ingestMons(modObj.pokedex, bucket, modFolder);
 						ingestMons(modObj.dex, bucket, modFolder);
-						ingestMoves(modObj.dmMoves, bucket);
-						ingestMoves(modObj.moves, bucket);
-						ingestAbilities(modObj.abilities, bucket);
+						ingestMoves(modObj.dmMoves, bucket, true);
+						ingestMoves(modObj.moves, bucket, true);
+						ingestAbilities(modObj.abilities, bucket, true);
 						ingestItems(modObj.items, bucket);
 						pdtCache.mods.set(modId, bucket);
 						pdtCache.modAliases.set(modId, modFolder);
@@ -716,6 +734,12 @@ function resolveBucket(modRaw?: string): { bucket: ModBucket; modName?: string }
 	return { bucket, modName: formatModDisplayName(pdtCache.modAliases.get(modId) || modRaw || modId) };
 }
 
+function getBucketForMon(mon: MonData, preferredBucket?: ModBucket): ModBucket | undefined {
+	if (preferredBucket) return preferredBucket;
+	if (mon.modFolder) return pdtCache.mods.get(toId(mon.modFolder));
+	return undefined;
+}
+
 function findMon(queryId: string, preferredBucket?: ModBucket): MonData | null {
 	if (preferredBucket?.mons.get(queryId)) return preferredBucket.mons.get(queryId)!;
 	if (pdtCache.base.mons.get(queryId)) return pdtCache.base.mons.get(queryId)!;
@@ -734,6 +758,101 @@ function findMove(queryId: string, preferredBucket?: ModBucket): MoveData | null
 		if (hit) return hit;
 	}
 	return null;
+}
+
+function buildCustomAbilitySpoilersHtml(mon: MonData, bucket?: ModBucket): string {
+	const modBucket = getBucketForMon(mon, bucket);
+	if (!modBucket || !modBucket.customAbilityIds.size) return '';
+
+	const seenAbilIds = new Set<string>();
+	const spoilers: string[] = [];
+
+	for (const rawAbil of Object.values(mon.abilities)) {
+		const abId = toId(rawAbil);
+		if (!abId || seenAbilIds.has(abId)) continue;
+		seenAbilIds.add(abId);
+
+		if (!modBucket.customAbilityIds.has(abId)) continue;
+		const customAb = modBucket.abilities.get(abId);
+		if (!customAb) continue;
+
+		spoilers.push(
+			`<div class="notice"><details>` +
+			`<summary style="cursor:pointer;"><b>${escHtml(customAb.name)}</b></summary>` +
+			`<div style="margin-top:4px;line-height:1.45;">${escHtml(customAb.desc)}</div>` +
+			`</details></div>`
+		);
+	}
+
+	return spoilers.join('');
+}
+
+function buildCategorizedMovepoolHtml(mon: MonData, bucket?: ModBucket): string {
+	const modBucket = getBucketForMon(mon, bucket);
+	const moveIds = new Set<string>([
+		...mon.learnset,
+		...(modBucket?.learnsets.get(mon.id) || []),
+		...(pdtCache.base.learnsets.get(mon.id) || []),
+	]);
+	if (!moveIds.size) {
+		for (const b of pdtCache.mods.values()) {
+			const mSet = b.learnsets.get(mon.id);
+			if (mSet) {
+				for (const mId of mSet) moveIds.add(mId);
+			}
+		}
+	}
+
+	const isCustomMove = (moveId: string): boolean => Boolean(modBucket?.customMoveIds.has(moveId));
+
+	const allMoveMap = new Map<string, string>();
+	for (const moveId of moveIds) {
+		const moveObj = findMove(moveId, modBucket);
+		const displayName = formatProperName(moveObj?.name || moveId);
+		if (displayName) allMoveMap.set(moveId, displayName);
+	}
+
+	const physical: string[] = [];
+	const special: string[] = [];
+	const status: string[] = [];
+
+	const sortedEntries = Array.from(allMoveMap.entries()).sort((a, b) => {
+		const aCustom = isCustomMove(a[0]) ? 1 : 0;
+		const bCustom = isCustomMove(b[0]) ? 1 : 0;
+		if (aCustom !== bCustom) return bCustom - aCustom;
+		return a[1].localeCompare(b[1]);
+	});
+
+	for (const [moveId, displayName] of sortedEntries) {
+		const moveObj = findMove(moveId, modBucket);
+		const cat = moveObj?.category || 'Status';
+		const formattedMove = isCustomMove(moveId) ? `<b>${escHtml(displayName)}</b>` : escHtml(displayName);
+		if (cat === 'Physical') physical.push(formattedMove);
+		else if (cat === 'Special') special.push(formattedMove);
+		else status.push(formattedMove);
+	}
+
+	const sections: string[] = [];
+	if (physical.length) {
+		sections.push(`${catIconHtml('Physical', 'https://')} ${physical.join(', ')}`);
+	}
+	if (special.length) {
+		sections.push(`${catIconHtml('Special', 'https://')} ${special.join(', ')}`);
+	}
+	if (status.length) {
+		sections.push(`${catIconHtml('Status', 'https://')} ${status.join(', ')}`);
+	}
+
+	const contentHtml = sections.length
+		? sections.join('<br><br>')
+		: `No learnset data found for ${escHtml(mon.name)}.`;
+
+	return (
+		`<div class="notice"><details>` +
+		`<summary style="cursor:pointer;"><b>${escHtml(mon.name)} Movepool (${allMoveMap.size} moves)</b></summary>` +
+		`<div style="margin-top:4px;line-height:1.5;">${contentHtml}</div>` +
+		`</details></div>`
+	);
 }
 
 function renderSpriteIcon(mon: MonData, bucket?: ModBucket): string {
@@ -761,7 +880,7 @@ function renderSpriteIcon(mon: MonData, bucket?: ModBucket): string {
 	return `<span class="col iconcol"><span class="picon" style="${fallbackStyle}"></span></span>`;
 }
 
-function renderPokemonHtml(mon: MonData, bucket?: ModBucket): string {
+function renderPokemonHtml(mon: MonData, bucket?: ModBucket, includeDetails = false): string {
 	const modLabel = mon.modFolder ? formatModDisplayName(mon.modFolder) : 'Base';
 	const typeImgs = mon.types.map(t => typeIconHtml(t, 'https://')).join('');
 
@@ -804,6 +923,9 @@ function renderPokemonHtml(mon: MonData, bucket?: ModBucket): string {
 	const typeColStyle = 'width: 72px; min-width: 72px; max-width: 72px; white-space: nowrap;';
 	const abilGroupStyle = 'float: left; min-height: 26px; width: 196px; min-width: 196px; max-width: 196px;';
 
+	const customAbilitySpoilers = includeDetails ? buildCustomAbilitySpoilersHtml(mon, bucket) : '';
+	const movepoolSection = includeDetails ? buildCategorizedMovepoolHtml(mon, bucket) : '';
+
 	return (
 		`<div class="message"><ul class="utilichart"><li class="result">` +
 		`<span class="col numcol" style="${numColStyle}">${escHtml(modLabel)}</span> ` +
@@ -812,7 +934,7 @@ function renderPokemonHtml(mon: MonData, bucket?: ModBucket): string {
 		`<span class="col typecol" style="${typeColStyle}">${typeImgs}</span> ` +
 		`<span style="${abilGroupStyle}">${twoAbilHtml}${hiddenAbilHtml}</span>` +
 		`<span style="float: left; min-height: 26px">${statRowHtml}</span>` +
-		`</li><li style="clear: both"></li></ul></div>`
+		`</li><li style="clear: both"></li></ul></div>${customAbilitySpoilers}${movepoolSection}`
 	);
 }
 
@@ -889,7 +1011,7 @@ function wrapSearchResultsHtml(summaryText: string, itemsHtml: string[]): string
 
 function lookupInBucket(queryId: string, bucket: ModBucket): string | null {
 	const mon = bucket.mons.get(queryId);
-	if (mon) return renderPokemonHtml(mon, bucket);
+	if (mon) return renderPokemonHtml(mon, bucket, true);
 
 	const move = bucket.moves.get(queryId);
 	if (move) return renderMoveHtml(move);
@@ -956,65 +1078,7 @@ async function resolveMovepoolHtml(rawInput: string): Promise<string> {
 		throw new ChatError(`Pokémon "${parts[0]}" not found.` as ToTranslate);
 	}
 
-	const moveIds = new Set<string>([
-		...mon.learnset,
-		...(prefBucket?.learnsets.get(mon.id) || []),
-		...(pdtCache.base.learnsets.get(mon.id) || []),
-	]);
-	if (!moveIds.size) {
-		for (const b of pdtCache.mods.values()) {
-			const mSet = b.learnsets.get(mon.id);
-			if (mSet) {
-				for (const mId of mSet) moveIds.add(mId);
-			}
-		}
-	}
-
-	const viable: string[] = [];
-	const lessViable: string[] = [];
-	const monTypes = new Set<PokeType>(mon.types);
-	const isPhysicalBias = mon.baseStats.atk >= mon.baseStats.spa;
-
-	for (const moveId of Array.from(moveIds).sort()) {
-		const moveObj = findMove(moveId, prefBucket);
-		const displayName = formatProperName(moveObj?.name || moveId);
-		if (!displayName) continue;
-
-		if (moveObj && moveObj.category !== 'Status') {
-			const hasStab = monTypes.has(moveObj.type);
-			const bp = moveObj.basePower || 0;
-			const fitsStat =
-				(moveObj.category === 'Physical' && isPhysicalBias) ||
-				(moveObj.category === 'Special' && !isPhysicalBias);
-
-			if ((hasStab && bp >= 60) || bp >= 75 || (fitsStat && bp >= 50)) {
-				viable.push(displayName);
-			} else {
-				lessViable.push(displayName);
-			}
-		} else {
-			lessViable.push(displayName);
-		}
-	}
-
-	const sections: string[] = [];
-	if (viable.length) {
-		sections.push(`<div><b>Viable:</b> ${escHtml(viable.join(', '))}</div>`);
-	}
-	if (lessViable.length) {
-		sections.push(`<div style="margin-top:4px;"><b>Less Viable:</b> ${escHtml(lessViable.join(', '))}</div>`);
-	}
-
-	const contentHtml = sections.length
-		? sections.join('')
-		: `<div>No learnset data found for ${escHtml(mon.name)}.</div>`;
-
-	return (
-		`<div class="notice"><details>` +
-		`<summary style="cursor:pointer;"><b>${escHtml(mon.name)} Movepool (${moveIds.size} moves)</b></summary>` +
-		`<div style="margin-top:4px;line-height:1.45;">${contentHtml}</div>` +
-		`</details></div>`
-	);
+	return buildCategorizedMovepoolHtml(mon, prefBucket);
 }
 
 async function resolveMoveSearchHtml(rawInput: string): Promise<string> {
@@ -1169,7 +1233,7 @@ async function resolveDexSearchHtml(rawInput: string): Promise<string> {
 		throw new ChatError(`No Pokémon found matching "${parts[0]}".` as ToTranslate);
 	}
 
-	const cards = ordered.map(item => renderPokemonHtml(item.mon, item.bucket));
+	const cards = ordered.map(item => renderPokemonHtml(item.mon, item.bucket, false));
 	return wrapSearchResultsHtml(`Dex Search: ${parts[0]}`, cards);
 }
 
@@ -1328,67 +1392,4 @@ export async function tryHandleDirectDtMessage(ctx: DirectDtContext): Promise<bo
 	const argText = (match[2] || '').trim();
 
 	try {
-		let html = '';
-		let cmdName = 'pdt';
-		if (trigger === 'dt') {
-			html = await resolvePdtHtml(argText);
-			cmdName = 'pdt';
-		} else if (trigger === 'movepool') {
-			html = await resolveMovepoolHtml(argText);
-			cmdName = 'pmovepool';
-		} else if (trigger === 'ms') {
-			html = await resolveMoveSearchHtml(argText);
-			cmdName = 'pms';
-		} else if (trigger === 'ds') {
-			html = await resolveDexSearchHtml(argText);
-			cmdName = 'pds';
-		} else if (trigger === 'learn') {
-			html = await resolveLearnHtml(argText);
-			cmdName = 'plearn';
-		} else if (trigger === 'as') {
-			html = await resolveAbilitySearchHtml(argText);
-			cmdName = 'pas';
-		} else if (trigger === 'is') {
-			html = await resolveItemSearchHtml(argText);
-			cmdName = 'pis';
-		}
-		dispatchDirectHtml(ctx, html, cmdName);
-	} catch (err) {
-		const errText = err instanceof Error ? err.message : String(err);
-		msg.reply?.(errText as NoTranslate);
-	}
-	return true;
-}
-
-export const command: PSCommand = {
-	name: 'pdt',
-	help: 'Displays Pokédex data (-pdt), movepools (-pmovepool), move search (-pms), dex search (-pds), learn checks (-plearn), ability search (-pas), and item search (-pis).',
-	syntax: 'CMD <query> [, modfoldername]',
-	flags: { allowPMs: true },
-	aliases: ['dt', 'pmovepool', 'movepool', 'pms', 'ms', 'pds', 'ds', 'plearn', 'learn', 'pas', 'as', 'pis', 'is'],
-	perms: 'regular',
-	categories: ['utility'],
-	async run({ arg, originalCommand, broadcastHTML }) {
-		const sub = (originalCommand[0] || 'pdt').toLowerCase();
-		const text = (arg || '').trim();
-		let html = '';
-
-		if (sub === 'pmovepool' || sub === 'movepool') {
-			html = await resolveMovepoolHtml(text);
-		} else if (sub === 'pms' || sub === 'ms') {
-			html = await resolveMoveSearchHtml(text);
-		} else if (sub === 'pds' || sub === 'ds') {
-			html = await resolveDexSearchHtml(text);
-		} else if (sub === 'plearn' || sub === 'learn') {
-			html = await resolveLearnHtml(text);
-		} else if (sub === 'pas' || sub === 'as') {
-			html = await resolveAbilitySearchHtml(text);
-		} else if (sub === 'pis' || sub === 'is') {
-			html = await resolveItemSearchHtml(text);
-		} else {
-			html = await resolvePdtHtml(text);
-		}
-
-		broadcastHTML(html, { perm: 'voice' });
-	},
-};
+		let ... (3 KB left)
